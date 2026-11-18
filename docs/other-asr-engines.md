@@ -1,6 +1,6 @@
 # Other ASR engines, measured against Voxtral
 
-Is anything else better for German interview audio yet? Seven engines have been
+Is anything else better for German interview audio yet? Eight engines have been
 measured against the shipped `voxtral-mini-8bit` build, and none has replaced
 it. This file is the record, so the same candidate is not re-evaluated from
 scratch every time it trends. Which *Voxtral* build to ship is a different
@@ -45,7 +45,9 @@ measured on MPS are indicative only — the same clip has measured 2.04x cold an
 | transcribe.cpp Q8_0, `--language de` | 4.98 % | 3.83 % | 10 | 10 | 1 | 7.11x | — |
 | transcribe.cpp Q8_0, auto | 5.45 % | 3.83 % | 11 | 10 | 2 | 7.10x | — |
 | whisper-fast | 8.06 % | 3.34 % | 22 | 4 | 8 | 2.43x | 10.62 |
+| crisperwhisper-2.0-large, verbatim | 9.95 % | 4.13 % | 27 | 3 | 12 | ≈0.5–0.7× Voxtral | 13.15 |
 | cohere-transcribe | 10.43 % | 3.69 % | 25 | 4 | 15 | **16.58x** | 11.74 |
+| crisperwhisper-2.0-large, intended | 10.66 % | 6.00 % | 22 | 18 | 5 | ≈0.55× Voxtral | 12.06 |
 | qwen3-asr-1.7b, 60 s chunks | 10.90 % | 4.33 % | 29 | 5 | 12 | — | 8.73 |
 | qwen3-asr-1.7b, one pass | 11.14 % | 4.08 % | 31 | 4 | 12 | — | 0 |
 | qwen3-asr-1.7b, auto language | 11.85 % | 4.33 % | 32 | 5 | 13 | — | — |
@@ -62,7 +64,9 @@ measured on MPS are indicative only — the same clip has measured 2.04x cold an
 | transcribe.cpp Q8_0, `--language de` | 2.10 % | 1.33 % | 12 | 5 | 1 | 8.25x |
 | parakeet-tdt-0.6b-v3, beam 5 | 8.50 % | 5.18 % | 34 | 15 | 24 | 10.30x |
 | cohere-transcribe | 9.20 % | 6.12 % | — | — | — | **27.93x** |
+| crisperwhisper-2.0-large, intended | 10.36 % | 6.89 % | 31 | 45 | 13 | ≈0.55× Voxtral |
 | parakeet-tdt-0.6b-v3, greedy | 10.59 % | 6.81 % | 36 | 14 | 41 | 41.75x |
+| crisperwhisper-2.0-large, verbatim | 10.83 % | 6.42 % | 38 | 10 | 45 | ≈0.65× Voxtral |
 | qwen3-asr-1.7b, 60 s chunks | 10.83 % | 6.69 % | 36 | 16 | 41 | — |
 | qwen3-asr-1.7b, one pass | 12.11 % | 7.01 % | 43 | 17 | 44 | — |
 | vibevoice-asr | 12.34 % | 7.58 % | 35 | 10 | 61 | 0.87x |
@@ -77,6 +81,8 @@ measured on MPS are indicative only — the same clip has measured 2.04x cold an
 | cohere-transcribe | 4.55 % | 1.85 % | 13.51x |
 | voxtral-mini-8bit | 4.81 % | 1.44 % | 7.64x |
 | parakeet-tdt-0.6b-v3, greedy | 4.81 % | 2.15 % | **44.45x** |
+| crisperwhisper-2.0-large, intended | 5.40 % | 3.75 % | — |
+| crisperwhisper-2.0-large, verbatim | 5.40 % | 4.87 % | — |
 | vibevoice-asr | 8.26 % | 5.84 % | — |
 | nemotron-3.5-asr, `de-DE` | 11.00 % | 5.80 % | 7.95x |
 
@@ -301,6 +307,54 @@ WebGPU demo. Worth re-measuring when Cohere ships a successor.
 with `Unable to parse string as hex hash value`. `HF_HUB_DISABLE_XET=1` in front
 of the download falls back to plain HTTP and works.
 
+## CrisperWhisper 2.0 — the fillers are real, the recognition is not
+
+`nyralabs/CrisperWhisper2.0_large` (2026-11), raised in kaixxx/noScribe's
+issue tracker as a candidate for transcripts that must keep every filler. A
+Whisper fine-tune with an explicit style switch: **verbatim** writes fillers and
+vocal sounds as tags (`[um]`, `[uh]`, `[laughter]`, `[throatclearing]`) and
+cut-off words as `d-`, `wollen-`; **intended** writes the cleaned text. Word
+timestamps come from supervised cross-attention. Measured through the
+library's pure-PyTorch backend on MPS (the CTranslate2 backend with speculative
+decoding is NVIDIA-only), float16, `language="de"`; tags and cut-offs are
+stripped and counted before scoring.
+
+**Verbatim does what it says.** On the video call it marks 17 fillers, six
+laughs, three throat-clearings and 24 cut-off words — material that Voxtral
+smooths away and the references only partly keep. On the hard passage it finds
+one filler, two laughs and three cut-offs.
+
+**Around 10 % word error in both modes, on both conversations** — two to four
+times Voxtral under today's percentile floor (5.45 % / 2.68 %, re-run the same day), and behind whisper-fast on the hard passage. It is not the
+verbatim style: with digits for number words, `hab` = `habe` and immediate
+repetitions merged, the video call still scores 9.66 % (10.83 % raw) and the
+hard passage does not move at all. What is left are ordinary mishearings, and
+the ones that matter for interviews: a medical term turned into a brand-like
+word, two others split phonetically, *scheißegal* heard as *heißt egal*, German
+brand names in English spelling, and on the video call one invented
+half-sentence in place of four real words.
+
+**Intended removes content, not only fillers.** Its 45 deletions on the video
+call and 18 on the hard passage include real words (*also*, *sehr*,
+*scheißegal*) and a whole spoken aside. That rules the mode out for interview
+work, whatever its score.
+
+**Slower than Voxtral, and harder to run.** In the same session and on the same
+two clips, Voxtral ran at 2.5–2.9x realtime and CrisperWhisper at 1.2–1.9x,
+cold and warm (the machine was slow that day, so only the ratio counts; FLEURS
+ran at 3.5x). Two obstacles for a plugin: transformers 5.23.0 breaks its
+generation — `_StopCheck.finish()` iterates `cache.layers`, which an
+`EncoderDecoderCache` does not have — and the measurement patched that loop in
+a throwaway venv (it only resets a memory flag, so output is unaffected); and
+**the weights and every transcript they produce are licensed for
+non-commercial research only** (the inference code is MIT), so noScribe could
+neither ship the model nor make it a default.
+
+Not adopted. If verbatim transcription is ever wanted, the cheaper experiment
+is the library's `verbatimize()`: it takes audio plus an existing clean
+transcript and inserts only the disfluencies it hears, so Voxtral would keep
+the words. Same licence, though.
+
 ## Voxtral-Mini-4B-Realtime — ruled out on the vendor's own numbers
 
 The streaming **Voxtral-Mini-4B-Realtime** model (Awni Hannun's
@@ -376,7 +430,7 @@ popular, but supports only Chinese and English.
 Inside mlx-audio, two German-capable ASR models are unmeasured: `canary` and
 `granite_speech` (`nemotron_asr` is measured above). The rest of its
 `stt/models/` carry no German at all, and `mega_asr` is a router over Qwen3-ASR
-rather than a model. After seven comparisons the pattern is stable enough to
+rather than a model. After eight comparisons the pattern is stable enough to
 predict the outcome: these models tie on FLEURS and lose on real conversation.
 
 ## Reproducing
@@ -422,6 +476,15 @@ python docs/scripts/engines/cohere_asr_wer.py ref \
     Audiotest2/referenz/hart_780-900_REFERENZ.txt \
     Audiotest2/referenz/hart_780-900.wav plain
 python docs/scripts/engines/cohere_asr_wer.py fleurs 100
+
+# CrisperWhisper 2.0 (throwaway venv: crisperwhisper[transformers] brings its
+# own torch; under transformers 5.23.0 its generate() fails in
+# _StopCheck.finish() on EncoderDecoderCache.layers -- see the section above).
+# arm = mode[@size], intended or verbatim, large/medium/turbo/small
+benchmarks-local/crisper-venv/bin/python3 docs/scripts/engines/crisperwhisper_wer.py ref \
+    Audiotest2/referenz/hart_780-900_REFERENZ.txt \
+    Audiotest2/referenz/hart_780-900.wav verbatim
+benchmarks-local/crisper-venv/bin/python3 docs/scripts/engines/crisperwhisper_wer.py fleurs 100 intended
 
 # transcribe.cpp (build it first; audio must already be 16 kHz mono WAV)
 python docs/scripts/engines/transcribe_cpp_wer.py \
