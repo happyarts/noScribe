@@ -175,8 +175,8 @@ changing a number, and check whether a test in `tests/` pins it.
 ## Conventions this repo keeps but does not enforce
 
 - **`main` is the integration line**, not a topic branch: the PR branches are cut from
-  `upstream-main`, the local branch that stays a clean mirror of `upstream/main` (`feature/nemotron-diarization` is the one branch
-  stacked on another; the check follows it through the upper branch). `tools/check_local_current.py` exists because
+  `upstream-main`, the local branch that stays a clean mirror of `upstream/main` (`feature/nemotron-diarization`
+  also carries #351's commits, see below). `tools/check_local_current.py` exists because
   a merge can drop a branch's improvement while `git merge` still says "Already up to date";
   its `INTENTIONAL` table records the lines `main` deliberately differs on.
 - **Stage explicit paths on branches cut from `upstream-main`.** They carry upstream's `.gitignore`, which
@@ -211,8 +211,11 @@ Nemotron as bundled plugins. All five PR branches were rebuilt on it, reviewed, 
 `main` and force-pushed (the pre-plugin tips survive in the PRs' history on GitHub); Nemotron is
 upstream PR #379, stacked on #351, with pyannote kept beside it for now. Fork-only migrations
 (the renamed `voxtral-small-8bit`, the `voxtral_*` keys in config.yml) live on `main` alone,
-with `tests/test_fork_migrations.py`. Upstream's own CI is red on
-`test_empty_cli_result_returns_failure` (no Whisper models on the runner), on its `main` too.
+with `tests/test_fork_migrations.py`.
+
+**On 2026-11-30** Kai merged #351 -- not into his `main` but into a new upstream branch,
+`Nemotron_diarization` (his `main` plus #351), and `main` here merges that branch. #379 still
+targets upstream's `main`; whether it should move onto `Nemotron_diarization` is Kai's call.
 
 Two worktrees under `benchmarks-local/` are frozen code for measurement scripts, not work in
 progress: `src-local-main` (2026-09-17, loaded by `whisper-split-ab/` and `ami/`) and `wt-nemo`
@@ -278,8 +281,8 @@ Voxtral PR:
   (`_run_voice_embeddings`, the `embed_spans` mode and `_centroids` in `pyannote_mp_worker.py`),
   `check_voices` in `main.py`, `tests/test_voice_{check,rewrite,embeddings}.py` and the
   `voice_check_*` keys in all nine languages are engine-agnostic and have their own branch,
-  `feature/voice-verified-speakers`, cut from `upstream-main` and merged into `main`: upstream
-  PR #351. It checks each passage's speaker against the voice and replaced the sentence
+  `feature/voice-verified-speakers` (deleted once merged), cut from `upstream-main`: upstream
+  PR #351, merged into upstream's `Nemotron_diarization` branch. It checks each passage's speaker against the voice and replaced the sentence
   split (`split_at_speaker_change`), which moved 83 of 100 words rightly on Whisper segments
   overall but did net harm on some corpora. Its margins are chosen for the fewest wrong words
   afterwards, whichever side caused them -- not for rare broken ones. The module docstring carries the measurement and
@@ -294,7 +297,7 @@ Voxtral PR:
   `select_diarization_model` in `main.py`, `noScribe/plugins/local_nemotron/`,
   `loading_nemotron` in all nine languages,
   `tests/test_nemotron_{worker,plugin}.py`) has its own branch, `feature/nemotron-diarization`, stacked on
-  `feature/voice-verified-speakers` rather than cut from `upstream-main`, and merged into `main`.
+  #351 rather than cut from `upstream-main` (so it still carries #351's commits), and merged into `main`.
   Proposed upstream in issue #360 (Kai agreed on transformers, no pyannote fallback, 8 speakers
   as the limit); measurements in `benchmarks-local/nemotron/README.md`: fewer wrong speakers
   than pyannote in English and German, ~7x faster on CPU, the voice check on its probabilities
