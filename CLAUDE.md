@@ -79,7 +79,7 @@ reproduces the structure freezes in about a minute and needs no models).
 
 ### Plugins and the worker protocol
 
-Since upstream's api-server merge (#377, merged into `main` 2026-10-30) every engine is a
+Since upstream's api-server merge (#377) every engine is a
 **backend plugin** behind `noScribe/plugins/registry.py`; `main.py` never starts a worker
 itself. Models are `ModelRef`s (`local-whisper:precise`, `local-voxtral:voxtral-mini-8bit`),
 the GUI's model menu comes from the registry, and `noScribe/plugins/README.md` (upstream's)
@@ -154,21 +154,23 @@ changing a number, and check whether a test in `tests/` pins it.
 - **Models**: `models/` holds `fast`, `precise` and `voxtral-mini-8bit`; Voxtral repos are
   downloaded on first use, and so is `nvidia/Nemotron-3-Diarization` (HF cache) unless a copy
   sits in `models/nemotron-diarization`.
-- **The venv follows the requirements, not a frozen set**: last upgraded 2026-11-17 to what a
-  fresh install gets (transformers 5.23.0, huggingface_hub 2.4, pyannote.audio 4.1.0, pyobjc 13)
-  with the Voxtral pins (mlx 0.32.4, mlx-lm 0.32.2) and torch still 2.13; every result stayed
-  bit-identical. That upgrade moves every unpinned library at once, so measure after it
-  (`tools/upgrade-checks/`), not only the one library that prompted it. A machine on an older venv fails `tests/test_voxtral_pin.py` until it runs
-  `pip install --upgrade --upgrade-strategy eager -r` on both requirements files, with `datasets`
+- **The venv follows the requirements, not a frozen set.** Upgrade it with
+  `pip install --upgrade --upgrade-strategy eager -r` on both requirements files and `datasets`
   named in the same call: the measurement scripts need it, no requirements file lists it, and
-  left out it is ignored while fsspec moves past what it allows. 5.18.0 is the
-  first transformers with Nemotron's model, so `>=5.18` stays the floor. Every library upgrade check
-  (versions tried, digests, decision, how to run one) is logged in
-  `tools/upgrade-checks/README.md`, with each run's `bench_*.json` beside it; start a new
-  check from there, with the scripts beside it (`bench_stack.py`, `bench_nemotron.py`); only their audio stays in `benchmarks-local/` (`bench_4min.wav` is a real clip looped, fine
-  for comparing versions, no measure of transcript quality). `~/Documents/transformers-src`
-  is a clone of transformers for upstream work there; `~/Documents/transformers-src-analysis/README.md`
-  says how to work in it (dev venv, checks, scripts, PR texts).
+  left out it is ignored while fsspec moves past what it allows. An older venv fails
+  `tests/test_voxtral_pin.py` until then. Such an upgrade moves every unpinned library at once,
+  so measure after it, not only the one library that prompted it: `tools/upgrade-checks/README.md`
+  logs every check (versions tried, digests, decision, how to run one) and sits beside its
+  scripts; only their audio stays in `benchmarks-local/` (`bench_4min.wav` is a real clip
+  looped, fine for comparing versions, no measure of transcript quality). Why a library has its
+  floor is said in a comment above it in the requirements files.
+- **transformers work**: `~/Documents/transformers-src` is a clone for upstream work there;
+  `~/Documents/transformers-src-analysis/README.md` says how to work in it (dev venv, checks,
+  scripts, PR texts).
+- **Frozen worktrees**: `benchmarks-local/src-local-main` (2026-09-17, loaded by
+  `whisper-split-ab/` and `ami/`) and `benchmarks-local/wt-nemo` (the pre-plugin Nemotron
+  branch, loaded by `nemotron/vc_voxnew.py`) are detached code for measurement scripts, not work
+  in progress. Keep them while those scripts are meant to reproduce their numbers.
 - **UI strings**: `trans/noScribe.<lang>.yml`, one file per language. UI-text changes touch these,
   not the Python source; `de.yml` and `en.yml` are the ones kept current.
 
@@ -176,9 +178,12 @@ changing a number, and check whether a test in `tests/` pins it.
 
 - **`main` is the integration line**, not a topic branch: the PR branches are cut from
   `upstream-main`, the local branch that stays a clean mirror of `upstream/main`, and `main`
-  also merges upstream's `Nemotron_diarization` (see below). `tools/check_local_current.py` exists because
-  a merge can drop a branch's improvement while `git merge` still says "Already up to date";
-  its `INTENTIONAL` table records the lines `main` deliberately differs on.
+  merges both `upstream/main` and upstream's `Nemotron_diarization` branch (see below).
+  `tools/check_local_current.py` exists because a merge can drop a branch's improvement while
+  `git merge` still says "Already up to date"; its `INTENTIONAL` table records the lines
+  `main` deliberately differs on.
+- **Bring a PR branch up to date by merging, not rebasing**, once it is under review: a merge
+  needs no force push and reruns CI, while "Re-run" on GitHub only retests the old merge ref.
 - **Stage explicit paths on branches cut from `upstream-main`.** They carry upstream's `.gitignore`, which
   does not exclude `Audiotest/`, `Audiotest2/` (private recordings), `models/voxtral-*` or
   `venv/`, so `git add -A` there would stage them.
@@ -204,33 +209,43 @@ changing a number, and check whether a test in `tests/` pins it.
   disclose AI help; where agent-written PRs are unwelcome, ask the maintainer first; tick a
   checklist box only once it is true.
 
-## The Voxtral pull request
+## Upstream pull requests
 
-**State on 2026-10-30:** `main` carries upstream's plugin architecture (#377) with Voxtral and
-Nemotron as bundled plugins. All five PR branches were rebuilt on it, reviewed, merged into
-`main` and force-pushed (the pre-plugin tips survive in the PRs' history on GitHub); Nemotron is
-upstream PR #379, stacked on #351, with pyannote kept beside it for now. Fork-only migrations
-(the renamed `voxtral-small-8bit`, the `voxtral_*` keys in config.yml) live on `main` alone,
-with `tests/test_fork_migrations.py`.
+**Merged into upstream's `Nemotron_diarization` branch**, not yet into its `main` (Kai's
+staging branch: his `main` plus these two; `main` here merges it):
 
-**On 2026-11-30** Kai merged #351 -- not into his `main` but into a new upstream branch,
-`Nemotron_diarization` (his `main` plus #351), and `main` here merges that branch. On
-2026-12-01 he merged #379 into the same branch, so both now wait there for his `main`; their
-fork branches are deleted.
+- **#351, the voice check** (`noScribe/voice_check.py`, `check_voices` in `main.py`, the
+  `embed_spans` mode and `_centroids` in `pyannote_mp_worker.py`, the `voice_check_*` keys).
+  It checks each passage's speaker against the voice; `relabel()` takes an evidence object,
+  `Voice` (pyannote's embeddings against its centroids) or `Probabilities` (Nemotron's).
+  `NOSCRIBE_VOICE_CHECK=0` switches it off. The module docstring carries the measurement and
+  what was tried and left out; scripts and data are in `benchmarks-local/whisper-split-ab/`,
+  `ami/` and `callhome/`.
+- **#379, Nemotron 3 Diarization** (`noScribe/nemotron_mp_worker.py`,
+  `noScribe/plugins/local_nemotron/`, `select_diarization_model` in `main.py`), with pyannote
+  kept beside it for now; measurements in `benchmarks-local/nemotron/README.md`. The worker
+  takes the recording's end from an offline call because transformers' streaming call raises
+  on short last chunks; our fix is huggingface/transformers#49213, and once a release carries
+  it the offline call can go. Still to come, once Kai agrees: removing pyannote (worker, models,
+  `pyannote_fast_embeddings`, requirements, specs), dropping the speaker-count setting, and
+  shipping bf16 weights with the OpenMDW licence. The Docker lock files still lack
+  transformers and librosa; `docker/update-lock.sh` is Kai's to run (no Docker here).
 
-Two worktrees under `benchmarks-local/` are frozen code for measurement scripts, not work in
-progress: `src-local-main` (2026-09-17, loaded by `whisper-split-ab/` and `ami/`) and `wt-nemo`
-(the pre-plugin Nemotron branch, loaded by `nemotron/vc_voxnew.py`). Both are detached; keep
-them while those scripts are meant to reproduce their numbers.
+**Open**, each cut from `upstream-main`, carrying none of the others, and each with its PR
+text in `benchmarks-local/`:
 
-Voxtral goes upstream as **one** feature PR, deliberately not split. Its branch is
-`feature/voxtral-engine`, rebuilt on 2026-09-20 (and again on 2026-09-23, after the Opus 5.5 review; rebased with the other open branches onto upstream 0.8 on 2026-10-05, each now carrying its own adaptations of upstream's tests, and again on 2026-10-06 onto upstream's `av<19` pin) from `upstream/main` plus `main`'s
-Voxtral set (the earlier branch of that name, tip `8f132bc`, was deleted once it had fallen far
-behind). It is cut from `upstream-main` and carries **neither of the still-open small PRs**, so its diff
-is Voxtral alone; it overlaps with both textually in `noScribe/main.py`, and whichever merges
-first, the rest is rebased. It is five commits (engine, integration, tests, tools, docs); keep
-that shape when rebuilding. `docs/scripts/` needs `git add -f` there -- upstream's `.gitignore`
-has a `scripts/` entry. The PR text lives in `benchmarks-local/voxtral-pr-description.md`.
+- **#352, Voxtral** — `feature/voxtral-engine`, text in `voxtral-pr-description.md`.
+- **#361** — `fix/whisper-speech-map-from-diarization`, text in `speech-map-pr.md`.
+- **#362** — `fix/silero-beside-worker`, text in `silero-pr.md`.
+
+### The Voxtral pull request
+
+Voxtral goes upstream as **one** feature PR, deliberately not split: five commits (engine,
+integration, tests, tools, docs); keep that shape when rebuilding. It overlaps with #361 and
+#362 textually in `noScribe/main.py`; whichever merges first, the rest follow. In practice it
+depends on the voice check, which repairs a misattribution that Voxtral's own short-cue merge
+causes (`voxtral_engine.py`), so it should follow #351 into upstream's `main`.
+`docs/scripts/` needs `git add -f` on the branch -- upstream's `.gitignore` has a `scripts/` entry.
 
 To refresh the branch after `main` moved: check the Voxtral-only files out of
 `main` wholesale, and carry `main.py` changes over by hand -- its Voxtral hunks (the job
@@ -271,74 +286,19 @@ This is its boundary:
                                      and no device assumed)
               tests/test_plugins.py (the local-voxtral manifest)
 
-Every branch Voxtral depended on is part of upstream: the three it touched only textually
-(speaker-names, header-labels, torch-2.13-stack) and the one hard dependency,
-`fix/lazy-main-import` (`_SUBMODULES`).
+Nothing else on `main` belongs in it — not the voice check or Nemotron (upstream already has
+them), and not what stays local:
 
-**On `main` but neither Voxtral nor one of the open small PRs** — keep them out of the
-Voxtral PR:
-
-- `noScribe/voice_check.py`, its second call to the diarization worker
-  (`_run_voice_embeddings`, the `embed_spans` mode and `_centroids` in `pyannote_mp_worker.py`),
-  `check_voices` in `main.py`, `tests/test_voice_{check,rewrite,embeddings}.py` and the
-  `voice_check_*` keys in all nine languages are engine-agnostic and have their own branch,
-  `feature/voice-verified-speakers` (deleted once merged), cut from `upstream-main`: upstream
-  PR #351, merged into upstream's `Nemotron_diarization` branch. It checks each passage's speaker against the voice and replaced the sentence
-  split (`split_at_speaker_change`), which moved 83 of 100 words rightly on Whisper segments
-  overall but did net harm on some corpora. Its margins are chosen for the fewest wrong words
-  afterwards, whichever side caused them -- not for rare broken ones. The module docstring carries the measurement and
-  everything that was tried and left out; the scripts and data behind it are in
-  `benchmarks-local/whisper-split-ab/`, `benchmarks-local/ami/` and `benchmarks-local/callhome/`.
-  `NOSCRIBE_VOICE_CHECK=0` switches it off. Voxtral depends on it in practice: the check
-  repairs a misattribution that Voxtral's own short-cue merge causes (`voxtral_engine.py`), so
-  the Voxtral PR should follow this one. Its second opinion is pluggable: `relabel()` takes an
-  evidence object, `Voice` (pyannote's embeddings against its centroids, what was measured) or
-  `Probabilities` (on the Nemotron branch below).
-- **Nemotron 3 Diarization** (`noScribe/nemotron_mp_worker.py`, `voice_check.Probabilities`,
-  `select_diarization_model` in `main.py`, `noScribe/plugins/local_nemotron/`,
-  `loading_nemotron` in all nine languages,
-  `tests/test_nemotron_{worker,plugin}.py`) was upstream PR #379, stacked on #351 and merged
-  with it into upstream's `Nemotron_diarization` branch on 2026-12-01 (its fork branch,
-  `feature/nemotron-diarization`, is deleted).
-  Proposed upstream in issue #360 (Kai agreed on transformers, no pyannote fallback, 8 speakers
-  as the limit); measurements in `benchmarks-local/nemotron/README.md`: fewer wrong speakers
-  than pyannote in English and German, ~7x faster on CPU, the voice check on its probabilities
-  roughly halves wrong words against today's. It chunks the feature extraction itself because
-  transformers' one-pass spectrogram needs ~4 GB per hour of audio; transformers keeps that by
-  design (huggingface/transformers#49090), so the worker uses the processor's streaming calls
-  for the features, bit-identical, and runs the model offline.
-  The worker takes the recording's end from an offline call, because transformers' streaming
-  call for a last chunk raises on short ends in a mode without look-ahead, which the worker's
-  `(step, 0)` is (numbers in the docstring of `features`). Our fix is
-  huggingface/transformers#49213; once a release carries it, the offline call can go.
-  It went up as five commits (plugin and worker, integration, requirements, the remote
-  plugin's line reader, the server variant); its PR text is in
-  `benchmarks-local/nemotron/pr-description.md`, and pyannote's removal comes as a separate PR.
-  A throwaway frozen build ran it: the specs collect `transformers.models.nemotron3_diarization`
-  and `nemotron_asr_streaming` plus torchcodec's metadata. PyInstaller, bisected on macOS: before
-  6.14 a frozen transformers fails its own import-structure scan of `__init__.pyc`, before 6.21 a
-  frozen scipy 1.18 misses `scipy._cyutility` (6.14) or array_api_compat's `numpy.fft` (6.15-6.20);
-  so macOS and Linux ask for >=6.21, and Windows keeps 6.14.1 (its spec collects all of scipy).
-  The requirements ask for `transformers>=5.18` since its release (2026-09-30). Not done until
-  upstream agrees: removing pyannote (worker, models, `pyannote_fast_embeddings`, requirements,
-  specs), dropping the speaker-count setting, and shipping bf16 weights with the OpenMDW licence.
-  On a server it runs as on the desktop (the server builds its registry from the same factory):
-  `select_diarization_model` lets `diarization_engine` choose among a server's engines, the
-  voice check reads the probabilities a server sends, and the server retries Nemotron on its
-  CPU. That needed the remote plugin to stop reading events with `iter_lines(chunk_size=1)`,
-  quadratic in the line length (200 kB: 27 s; Nemotron's ~7.7 MB per audio hour never
-  arrived); `_iter_lines` reads with `read1`. The Docker lock files still lack transformers
-  and librosa: no Docker here, so `docker/update-lock.sh` is Kai's to run.
 - `noScribe/pyannote_fast_embeddings.py` and its hook in `pyannote_mp_worker.py` (with
-  `tests/test_pyannote_fast_embeddings.py`): the
-  diarization speed-up that upstream pyannote-audio#2048 supersedes. Fork-only until then.
+  `tests/test_pyannote_fast_embeddings.py`): the diarization speed-up that upstream
+  pyannote-audio#2048 supersedes. Fork-only until then.
 - `Romy` → `Mona` in `tests/test_utils.py` and `tests/test_apostrophe_fix.py`: an edit to
   upstream's own test data. Stays local.
-- (The `_Info` question is settled: since #377 every engine returns `TranscriptionInfo`
-  through the plugin, and Voxtral's carries duration and language like Whisper's.)
+- Fork-only migrations (the renamed `voxtral-small-8bit`, the `voxtral_*` keys in config.yml),
+  with `tests/test_fork_migrations.py`.
 
-**These are fork-only and must never appear in that pull request**, however convenient the diff
-makes it look:
+**These are fork-only and must never appear in any upstream pull request**, however convenient
+the diff makes it look:
 
 - **`README.md`** — it carries the fork banner (Voxtral, no packaged download, pointers back to
   kaixxx/noScribe and noscribe.de). It exists for the fork alone. This one is not a judgement
@@ -347,8 +307,8 @@ makes it look:
 - **`tools/check_local_current.py`** — it checks `main` against the *fork's* PR branches;
   upstream has nothing for it to do. Nor for **`tools/upgrade-checks/`**, the fork's own log.
 - **The deletion of `environments/marked_for_deletion/`** — that directory is the upstream
-  maintainers' own staging area (created 2025-05-29, and the name says they mean to remove it
-  themselves). Removing it for them is not this fork's call, so the deletion stays local.
+  maintainers' own staging area (the name says they mean to remove it themselves). Removing it
+  for them is not this fork's call, so the deletion stays local.
 - **`noScribeEdit/`** — the editor source is tracked in this fork for local work only
   (`.gitignore` no longer excludes it). Upstream keeps the editor in
   its own repository, kaixxx/noScribeEditor, and editor changes go there as PRs from
