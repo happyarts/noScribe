@@ -175,8 +175,8 @@ changing a number, and check whether a test in `tests/` pins it.
 ## Conventions this repo keeps but does not enforce
 
 - **`main` is the integration line**, not a topic branch: the PR branches are cut from
-  `upstream-main`, the local branch that stays a clean mirror of `upstream/main` (`feature/nemotron-diarization`
-  also carries #351's commits, see below). `tools/check_local_current.py` exists because
+  `upstream-main`, the local branch that stays a clean mirror of `upstream/main`, and `main`
+  also merges upstream's `Nemotron_diarization` (see below). `tools/check_local_current.py` exists because
   a merge can drop a branch's improvement while `git merge` still says "Already up to date";
   its `INTENTIONAL` table records the lines `main` deliberately differs on.
 - **Stage explicit paths on branches cut from `upstream-main`.** They carry upstream's `.gitignore`, which
@@ -214,8 +214,9 @@ upstream PR #379, stacked on #351, with pyannote kept beside it for now. Fork-on
 with `tests/test_fork_migrations.py`.
 
 **On 2026-11-30** Kai merged #351 -- not into his `main` but into a new upstream branch,
-`Nemotron_diarization` (his `main` plus #351), and `main` here merges that branch. #379 still
-targets upstream's `main`; whether it should move onto `Nemotron_diarization` is Kai's call.
+`Nemotron_diarization` (his `main` plus #351), and `main` here merges that branch. On
+2026-12-01 he merged #379 into the same branch, so both now wait there for his `main`; their
+fork branches are deleted.
 
 Two worktrees under `benchmarks-local/` are frozen code for measurement scripts, not work in
 progress: `src-local-main` (2026-09-17, loaded by `whisper-split-ab/` and `ami/`) and `wt-nemo`
@@ -296,8 +297,9 @@ Voxtral PR:
 - **Nemotron 3 Diarization** (`noScribe/nemotron_mp_worker.py`, `voice_check.Probabilities`,
   `select_diarization_model` in `main.py`, `noScribe/plugins/local_nemotron/`,
   `loading_nemotron` in all nine languages,
-  `tests/test_nemotron_{worker,plugin}.py`) has its own branch, `feature/nemotron-diarization`, stacked on
-  #351 rather than cut from `upstream-main` (so it still carries #351's commits), and merged into `main`.
+  `tests/test_nemotron_{worker,plugin}.py`) was upstream PR #379, stacked on #351 and merged
+  with it into upstream's `Nemotron_diarization` branch on 2026-12-01 (its fork branch,
+  `feature/nemotron-diarization`, is deleted).
   Proposed upstream in issue #360 (Kai agreed on transformers, no pyannote fallback, 8 speakers
   as the limit); measurements in `benchmarks-local/nemotron/README.md`: fewer wrong speakers
   than pyannote in English and German, ~7x faster on CPU, the voice check on its probabilities
@@ -309,8 +311,8 @@ Voxtral PR:
   call for a last chunk raises on short ends in a mode without look-ahead, which the worker's
   `(step, 0)` is (numbers in the docstring of `features`). Our fix is
   huggingface/transformers#49213; once a release carries it, the offline call can go.
-  The branch is five commits (plugin and worker, integration, requirements, the remote
-  plugin's line reader, the server variant) ready for review; its PR text is in
+  It went up as five commits (plugin and worker, integration, requirements, the remote
+  plugin's line reader, the server variant); its PR text is in
   `benchmarks-local/nemotron/pr-description.md`, and pyannote's removal comes as a separate PR.
   A throwaway frozen build ran it: the specs collect `transformers.models.nemotron3_diarization`
   and `nemotron_asr_streaming` plus torchcodec's metadata. PyInstaller, bisected on macOS: before
