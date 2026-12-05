@@ -21,7 +21,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+# Pyannote is an optional plugin now, and the default requirements leave it out.
+pytest.importorskip("pyannote.audio")
+
 REPO = Path(__file__).resolve().parents[1]
+MODEL = REPO / "noScribe" / "plugins" / "local_pyannote" / "model"
 
 # The bundled pipeline is handed over as a plain path: the worker's
 # impres.as_file() over the "pyannote" namespace needs Python 3.12, and CI also
@@ -46,7 +52,7 @@ def _run(tmp_path, call):
     env["PYTHONPATH"] = os.pathsep.join([str(stub.parent), str(REPO)])
     return subprocess.run(
         [sys.executable, "-c",
-         LOAD.format(path=str(REPO / "pyannote"), call=call)],
+         LOAD.format(path=str(MODEL), call=call)],
         cwd=REPO, env=env, capture_output=True, text=True, timeout=300)
 
 
