@@ -44,11 +44,12 @@ pytest with no fixtures directory. The editor is a separate app with separate de
 
 **Git LFS ships Nemotron's weights** (`noScribe/plugins/local_nemotron/model/model.safetensors`,
 397 MB; `.gitattributes`). Without `git lfs pull` the file is a pointer and a job fails with
-"Run git lfs pull"; the tests do not need it. git-lfs is not on the PATH here, yet the
-`post-commit`, `post-checkout`, `post-merge` and `pre-push` hooks call it on every operation and
-have failed or stalled commits, cherry-picks and pushes. Prefix git commands with
-`git -c core.hooksPath=/dev/null`; `--no-verify` does not help, it skips only the pre-commit and
-commit-msg hooks.
+"Run git lfs pull"; the tests do not need it. git-lfs is installed here (Homebrew) and the
+weights are pulled. The `post-commit`, `post-checkout`, `post-merge` and `pre-push` hooks call it
+on every operation; where it is missing they fail commits, cherry-picks and pushes, so on such a
+machine prefix git commands with `git -c core.hooksPath=/dev/null` (`--no-verify` skips only the
+pre-commit and commit-msg hooks). A push to `origin` uploads no LFS object (`git lfs push
+--dry-run`): the fork already has the weights.
 
 CI (`.github/workflows/pytest.yml`) runs the suite on Linux against
 `environments/requirements_linux.txt` on Python 3.11 and 3.13, so anything added must import
