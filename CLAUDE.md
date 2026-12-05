@@ -170,9 +170,12 @@ changing a number, and check whether a test in `tests/` pins it.
   `~/Documents/transformers-src-analysis/README.md` says how to work in it (dev venv, checks,
   scripts, PR texts).
 - **Frozen worktrees**: `benchmarks-local/src-local-main` (2026-09-17, loaded by
-  `whisper-split-ab/` and `ami/`) and `benchmarks-local/wt-nemo` (the pre-plugin Nemotron
-  branch, loaded by `nemotron/vc_voxnew.py`) are detached code for measurement scripts, not work
-  in progress. Keep them while those scripts are meant to reproduce their numbers.
+  `whisper-split-ab/` and `ami/`), `benchmarks-local/wt-nemo` (the pre-plugin Nemotron
+  branch, loaded by `nemotron/vc_voxnew.py`) and `benchmarks-local/wt-vc`
+  (`archive/nemotron-voice-check`: the voice check that left `main` with #391, loaded by
+  `nemotron/vc_*.py` and `whisper-split-ab/`) are detached code for measurement scripts, not work
+  in progress. `benchmarks-local/wt-upstream` (upstream at #391's merge, 05ed1ee) is the
+  upstream code `nemotron/vc_kai.py` and `vc_overlap.py` replay (`UPSTREAM=` overrides it). Keep them while those scripts are meant to reproduce their numbers.
 - **UI strings**: `trans/noScribe.<lang>.yml`, one file per language. UI-text changes touch these,
   not the Python source; `de.yml` and `en.yml` are the ones kept current.
 
