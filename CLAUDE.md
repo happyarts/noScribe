@@ -252,8 +252,10 @@ text in `benchmarks-local/`:
 Voxtral goes upstream as **one** feature PR, deliberately not split: five commits (engine,
 integration, tests, tools, docs); keep that shape when rebuilding. It overlaps with #361 and
 #362 textually in `noScribe/main.py`; whichever merges first, the rest follow. Upstream's
-sentence assignment never splits a Voxtral segment: Voxtral's words do not join to its segment
-text the way `WordSpans.from_segment` requires (vc_kai.py: 0 of 22,778 split).
+sentence assignment splits a segment only when its words join to its text
+(`WordSpans.from_segment`), so the worker sends Voxtral's words with Whisper's leading space
+(`voxtral_mp_worker.protocol_segment`; vc_kai.py: wrong-speaker words 4.33 → 2.88 %). That commit
+(12ddeb1) is on the local branch, not yet pushed to the PR.
 `docs/scripts/` needs `git add -f` on the branch -- upstream's `.gitignore` has a `scripts/` entry.
 
 To refresh the branch after `main` moved: check the Voxtral-only files out of
