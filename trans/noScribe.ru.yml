@@ -51,12 +51,9 @@ ru:
   voxtral_path_short: 'Движок Voxtral: быстрая транскрипция без временных меток.'
   voxtral_no_disfluencies: 'Примечание: движок Voxtral не поддерживает опцию слов-паразитов; заполнители записываются так, как их слышит модель.'
   label_add_custom_models: 'Добавить модель искусственного интеллекта...'  
+  server_manager_compression: 'Ускорить отправку аудио'
   label_overlapping: 'Перекрытие речи:'
   label_pause: 'Отметьте паузы:'
-  voice_check_start: 'Проверка говорящих по голосу...'
-  voice_check_done: 'Переназначено фрагментов: %{count}.'
-  voice_check_skipped: 'Проверку по голосу завершить не удалось; говорящие остаются такими, как их определила диаризация.'
-  voice_check_canceled: 'Проверка по голосу прервана. Расшифровка завершена, говорящие остаются такими, как их определила диаризация.'
   label_timestamps: 'Временные метки:'
   label_disfluencies: 'Паразитные слова:'
   opt_yes: 'Да'
@@ -102,8 +99,6 @@ ru:
   audio_conversion_skipped_invalid_packets: 'Пропущено недопустимых аудиопакетов: %{count}.'
   start_identifying_speakers: 'Определение дикторов...'
   loading_pyannote: 'Загрузка pyannote'
-  loading_nemotron: 'Загрузка Nemotron'
-  nemotron_all_speakers: "Все 8 каналов дикторов Nemotron заняты: если говорящих больше, некоторые из них объединены с другими."
   streaming_audio: 'Передача аудио на сервер...'
   start_canceling: 'Отмена... (пожалуйста, подождите)'
   start_transcription: 'Транскрибация...'
@@ -112,9 +107,6 @@ ru:
   pyannote_cuda_retry: |-
     Обнаружена ошибка CUDA в PyAnnote. Повторяю на CPU. Повторная попытка относится только к текущему заданию.
     Чтобы всегда использовать CPU и избежать этой ошибки CUDA, установите force_pyannote_cpu: true в config.yml.
-  nemotron_cuda_retry: |-
-    Обнаружена ошибка CUDA в Nemotron. Повторяю на CPU. Повторная попытка относится только к текущему заданию.
-    Чтобы всегда использовать CPU и избежать этой ошибки CUDA, установите force_nemotron_cpu: true в config.yml.
   whisper_cuda_retry: |-
     Обнаружена ошибка CUDA в Whisper. Повторяю на CPU. Повторная попытка относится только к текущему заданию.
     Чтобы всегда использовать CPU и избежать этой ошибки CUDA, установите force_whisper_cpu: true в config.yml.

@@ -1,12 +1,4 @@
-"""Plugin adapter for the bundled Nemotron 3 Diarization worker
-(noScribe/nemotron_mp_worker.py).
-
-Its result carries the model's per-frame speaker probabilities in
-``extensions["local-nemotron"]["probabilities"]`` (see the worker for the
-format and nemotron_mp_worker.decode_probabilities to read them), which the
-voice check uses as its second opinion. Nemotron finds the number of speakers
-itself and cannot be held to one, so a request with a fixed number is refused.
-"""
+"""Adapter for the bundled offline Nemotron diarization model."""
 
 from __future__ import annotations
 
@@ -36,11 +28,6 @@ class LocalNemotronPlugin:
         self.settings_path = settings_store.path_for(self.manifest.id) if settings_store else None
 
     def list_models(self) -> list[ModelDescriptor]:
-        """The model, where transformers and librosa can run it; its weights may
-        still have to be downloaded (ready() says whether they are on disk)."""
-        from ...nemotron_mp_worker import installed
-        if not installed():
-            return []
         return [
             ModelDescriptor(
                 ref=ModelRef(self.manifest.id, "default"),
@@ -50,25 +37,16 @@ class LocalNemotronPlugin:
             )
         ]
 
-    def ready(self) -> bool:
-        """Runnable without a download: what `auto` asks before choosing it."""
-        from ...nemotron_mp_worker import available
-        return available()
-
     def diarize(self, request, *, on_log=None, on_progress=None, is_cancelled=None,
                 device_override=None):
-        from ...nemotron_mp_worker import nemotron_proc_entrypoint
+        from .worker import nemotron_proc_entrypoint
 
-        if request.num_speakers is not None:
-            raise ValueError("Nemotron finds the number of speakers itself and "
-                             "cannot be held to a fixed one.")
         callbacks = {name: callback for name, callback in (
             ("on_log", on_log), ("on_progress", on_progress), ("is_cancelled", is_cancelled))
             if callback is not None}
         args = {
             "audio_path": request.audio_path,
             "device": device_override or self.settings.device,
-            "extensions": request.extensions,
         }
         return self._host.run_diarization_worker(nemotron_proc_entrypoint, args, **callbacks)
 

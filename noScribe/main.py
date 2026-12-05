@@ -59,7 +59,7 @@ from faster_whisper.vad import VadOptions, get_speech_timestamps
 from i18n import t
 from PIL import Image
 
-from . import audio, exception, transcription, utils, voice_check
+from . import audio, exception, transcription, utils
 from .config import load_config
 from .CTkToolTips import CTkToolTip
 from .inference import (
@@ -81,6 +81,7 @@ from .plugins.factory import (
     register_remote_profiles,
     sync_remote_profiles,
 )
+from .plugins.local_nemotron.segmentation import NemotronSegmentation
 from .plugins.local_nemotron.settings import NemotronWorkerSettings
 from .plugins.local_voxtral.settings import VoxtralWorkerSettings
 from .plugins.manifest import ExecutionType
@@ -278,9 +279,6 @@ force_whisper_cpu = get_config_flag('force_whisper_cpu', False)
 
 PAUSE_OPTIONS = ['none', '1sec+', '2sec+', '3sec+']
 
-# Diarization plugins that run on this machine and may retry on its CPU.
-LOCAL_DIARIZATION_BACKENDS = {LOCAL_DIARIZATION_BACKEND: 'pyannote', LOCAL_NEMOTRON_BACKEND: 'nemotron'}
-
 # Model names that were published under another name before: a choice saved
 # under the old one (config.yml, a script's --model) means the new one, and was
 # otherwise silently replaced by the first Whisper model.
@@ -426,11 +424,9 @@ def transcription_model_name(model_labels: dict[str, str], model: ModelRef) -> s
 
 
 def format_transcript_options(
-    job: TranscriptionJob, model_name: str, diarization_name: str | None = None
+    job: TranscriptionJob, model_name: str
 ) -> str:
-    """Build the localized options line stored in the transcript header.
-
-    diarization_name names the engine behind the speakers, as in "auto (Nemotron)"."""
+    """Build the localized options line stored in the transcript header."""
     options = []
     # Use a non-ASCII colon in times so MAXQDA does not interpret these
     # header values as transcript time markers.
@@ -446,8 +442,7 @@ def format_transcript_options(
     language_code = job.language or ('multilingual' if job.multilingual else 'auto')
     options.append(f'{t("label_language")} {language_name} ({language_code})')
     options.append(f'{t("label_whisper_model")} {model_name}')
-    engine = f' ({diarization_name})' if diarization_name and job.diarization_enabled else ''
-    options.append(f'{t("label_speaker")} {_job_speaker_setting(job)}{engine}')
+    options.append(f'{t("label_speaker")} {_job_speaker_setting(job)}')
     if job.speaker_names:
         options.append(f'{t("label_speaker_names")} {", ".join(job.speaker_names)}')
     # Store localized yes/no values instead of Python's True/False literals.
@@ -470,21 +465,6 @@ def _job_language_name(job: TranscriptionJob) -> str:
     )
 
 
-def _num_speakers(speaker_setting) -> int | None:
-    """The fixed number of speakers a speaker setting asks for, or None."""
-    return int(speaker_setting) if str(speaker_setting).isdigit() else None
-
-
-def _segment_dict(segment: TranscriptionSegment) -> dict:
-    """A segment as the worker sent it, the form noScribe.voice_check reads;
-    TranscriptionSegment.from_mapping() turns it back."""
-    return {
-        'start': segment.start, 'end': segment.end, 'text': segment.text,
-        'words': [{'word': w.word, 'start': w.start, 'end': w.end, 'prob': w.probability}
-                  for w in segment.words],
-    }
-
-
 def _job_extension(job: TranscriptionJob) -> dict:
     """The job data every transcription request carries for the plugins
     (JOB_EXTENSION): whether the output needs times -- .html and .vtt embed
@@ -495,6 +475,15 @@ def _job_extension(job: TranscriptionJob) -> dict:
                              or job.diarization_enabled or job.pause > 0),
         'speaker_names': list(job.speaker_names or []),
     }}
+
+
+def _whisper_language_from_status(message_id: str, params: dict) -> str | None:
+    if message_id == 'language_en_only':
+        return 'en'
+    language = params.get('lang')
+    if message_id == 'language_detect' and isinstance(language, str):
+        return language
+    return None
 
 
 def _job_speaker_setting(job: TranscriptionJob) -> str:
@@ -515,7 +504,7 @@ def _model_ref(value: str, inference_backend=None) -> ModelRef:
     if inference_backend is not None:
         offered = [model.ref for model in inference_backend.list_models('transcription')
                    if model.ref.model_id == value
-                   and not model_uses_remote_backend(inference_backend, model.ref)]
+                   and remote_audio_suffix(inference_backend, model.ref) is None]
         if offered and whisper not in offered:
             return offered[0]
     return whisper
@@ -612,7 +601,7 @@ def create_transcription_job(audio_file=None, transcript_file=None, start_time=N
     # Processing options with defaults
     speaker_setting = speaker_detection if speaker_detection is not None else 'auto'
     job.diarization_enabled = speaker_setting != 'none'
-    job.num_speakers = _num_speakers(speaker_setting)
+    job.num_speakers = int(speaker_setting) if str(speaker_setting).isdigit() else None
     # Hidden GUI names must not appear in job metadata when detection is off.
     job.speaker_names = parse_speaker_names(speaker_names) if job.diarization_enabled else []
     job.overlapping = bool(overlapping) if overlapping is not None else True
@@ -644,46 +633,22 @@ def create_transcription_job(audio_file=None, transcript_file=None, start_time=N
     return job
 
 
-def select_diarization_model(inference_backend, transcription_model: ModelRef,
-                             num_speakers: int | None = None) -> ModelRef:
-    """Prefer diarization on the selected remote profile, then the local engine
-    that `diarization_engine` in config.yml names, then local Pyannote.
-
-    `auto` (the default) takes Nemotron when its weights are on disk, shipped in
-    models/ or in the Hugging Face cache, so it never starts a download;
-    `nemotron` downloads them on first use, `pyannote` keeps the old engine.
-    On a server the setting chooses among the engines it offers, and `auto` takes
-    its Nemotron wherever it has one: what a server offers, its operator installed.
-    Nemotron finds the number of speakers itself and cannot be held to one, so a
-    job with a fixed number stays with Pyannote, here or on the server."""
-    models = inference_backend.list_models("diarization")
-    engine = str(get_config('diarization_engine', 'auto')).lower()
-    on_server = [model for model in models
-                 if model.ref.backend_id == transcription_model.backend_id]
-    if num_speakers is not None:
-        on_server = [model for model in on_server if model.engine != 'nemotron']
-    if on_server:
-        wanted = 'pyannote' if engine == 'pyannote' else 'nemotron'
-        chosen = next((model for model in on_server if model.engine == wanted), on_server[0])
-        return chosen.ref
-    nemotron = ModelRef(LOCAL_NEMOTRON_BACKEND, "default")
-    if num_speakers is None and any(model.ref == nemotron for model in models):
-        if engine == 'nemotron' or (
-                engine == 'auto' and inference_backend.get(LOCAL_NEMOTRON_BACKEND).ready()):
-            return nemotron
-    local_default = ModelRef(LOCAL_DIARIZATION_BACKEND, "default")
-    if any(model.ref == local_default for model in models):
-        return local_default
-    if models:
-        return models[0].ref
-    return local_default
+def select_diarization_model(inference_backend, transcription_model: ModelRef) -> ModelRef:
+    """Select Nemotron by default, or Pyannote when explicitly requested."""
+    setting = str(get_config('diarization_engine', 'auto')).strip().lower()
+    engine = 'pyannote' if setting == 'pyannote' else 'nemotron'
+    for model in inference_backend.list_models("diarization"):
+        if model.ref.backend_id == transcription_model.backend_id and model.engine == engine:
+            return model.ref
+    backend = LOCAL_DIARIZATION_BACKEND if engine == 'pyannote' else LOCAL_NEMOTRON_BACKEND
+    return ModelRef(backend, "default")
 
 
-def model_uses_remote_backend(inference_backend, model: ModelRef) -> bool:
-    return (
-        inference_backend.get(model.backend_id).manifest.execution.type
-        is ExecutionType.REMOTE
-    )
+def remote_audio_suffix(inference_backend, model: ModelRef) -> str | None:
+    backend = inference_backend.get(model.backend_id)
+    if backend.manifest.execution.type is ExecutionType.REMOTE:
+        return getattr(backend, 'audio_upload_suffix', '.flac')
+    return None
 
 
 def _backend_configuration_busy(app) -> bool:
@@ -998,7 +963,6 @@ def _init_app_state(app):
     app.worker_settings = LocalWorkerSettings(
         cpu_threads=int(number_threads),
         force_whisper_cpu=force_whisper_cpu,
-        force_diarization_cpu=force_pyannote_cpu,
         vad_threshold=vad_threshold,
     )
     app.inference_backend = create_builtin_registry(
@@ -1012,10 +976,8 @@ def _init_app_state(app):
             chunk_sec=_config_number('voxtral_chunk_sec'),
             ram_reserve_gb=_config_number('voxtral_ram_reserve_gb'),
         ),
-        nemotron_defaults=NemotronWorkerSettings(
-            device='cpu' if force_nemotron_cpu else 'auto',
-        ),
         corrections_dir=Path(config_dir),
+        nemotron_defaults=NemotronWorkerSettings(device='cpu' if force_nemotron_cpu else 'auto'),
     )
     app.remote_backend_registration_errors = register_remote_profiles(
         app.inference_backend,
@@ -1113,6 +1075,9 @@ def _gui_error_message(error: BaseException, fallback: str | None = None) -> str
 
 
 class App(ctk.CTk):
+    _console_log_line_live = False
+    _screen_log_line_live = False
+
     def __init__(self):
         super().__init__()
 
@@ -1687,14 +1652,14 @@ class App(ctk.CTk):
         dlg = ctk.CTkToplevel(self)
         self._server_manager_dialog = dlg
         dlg.title(t('server_manager_title'))
-        dlg.geometry('780x440')
-        dlg.minsize(720, 400)
+        dlg.geometry('680x350')
+        dlg.minsize(640, 330)
         dlg.transient(self)
         dlg.grid_columnconfigure(0, weight=0)
         dlg.grid_columnconfigure(1, weight=1)
         dlg.grid_rowconfigure(0, weight=1)
 
-        left = ctk.CTkFrame(dlg, width=240)
+        left = ctk.CTkFrame(dlg, width=220)
         left.grid(row=0, column=0, padx=(15, 8), pady=15, sticky='nsew')
         left.grid_propagate(False)
         left.grid_rowconfigure(1, weight=1)
@@ -1736,12 +1701,12 @@ class App(ctk.CTk):
             ('api_key', 'server_manager_api_key'),
         )):
             ctk.CTkLabel(right, text=t(label_key), anchor='w').grid(
-                row=row, column=0, padx=(15, 10), pady=(18 if row == 0 else 8, 4),
+                row=row, column=0, padx=(15, 10), pady=(14 if row == 0 else 6, 4),
                 sticky='w',
             )
             entry = ctk.CTkEntry(right)
             entry.grid(
-                row=row, column=1, padx=(0, 15), pady=(18 if row == 0 else 8, 4),
+                row=row, column=1, padx=(0, 15), pady=(14 if row == 0 else 6, 4),
                 sticky='ew',
             )
             fields[key] = entry
@@ -1755,16 +1720,27 @@ class App(ctk.CTk):
             offvalue=False,
         )
         enabled_checkbox.grid(
-            row=3, column=1, padx=(0, 15), pady=(12, 8), sticky='w'
+            row=3, column=1, padx=(0, 15), pady=(8, 5), sticky='w'
+        )
+        compression_var = tk.BooleanVar(value=False)
+        compression_checkbox = ctk.CTkCheckBox(
+            right,
+            text=t('server_manager_compression'),
+            variable=compression_var,
+            onvalue=True,
+            offvalue=False,
+        )
+        compression_checkbox.grid(
+            row=4, column=1, padx=(0, 15), pady=(2, 5), sticky='w'
         )
 
         status_label = ctk.CTkLabel(
-            right, text='', anchor='w', justify='left', wraplength=430
+            right, text='', anchor='w', justify='left', wraplength=330
         )
         status_label.grid(
-            row=4, column=0, columnspan=2, padx=15, pady=(12, 5), sticky='ew'
+            row=5, column=0, columnspan=2, padx=15, pady=(6, 4), sticky='new'
         )
-        right.grid_rowconfigure(4, weight=1)
+        right.grid_rowconfigure(5, weight=1)
 
         current_id: str | None = None
         visible_profiles: list[RemoteBackendProfile] = []
@@ -1790,6 +1766,7 @@ class App(ctk.CTk):
             set_entry(fields['url'], profile.url if profile else '')
             set_entry(fields['api_key'], profile.api_key if profile else '')
             enabled_var.set(profile.enabled if profile else True)
+            compression_var.set(profile.compression if profile else False)
             changing_form = False
             form_dirty = False
             status_label.configure(text='')
@@ -1833,6 +1810,7 @@ class App(ctk.CTk):
                 'name': name,
                 'driver': NOSCRIBE_HTTP_DRIVER,
                 'enabled': bool(enabled_var.get()),
+                'compression': bool(compression_var.get()),
                 'url': fields['url'].get().strip(),
                 'api_key': fields['api_key'].get().strip(),
             }, source=existing.source if existing is not None else None)
@@ -2009,9 +1987,13 @@ class App(ctk.CTk):
                 try:
                     plugin = RemoteHttpPlugin(profile)
                     count = len(plugin.list_models())
+                    compression_unavailable = (
+                        profile.compression and plugin.audio_upload_suffix != '.opus'
+                    )
                     error = None
                 except Exception as caught:
                     count = 0
+                    compression_unavailable = False
                     error = caught
                     print(
                         f"Could not test remote backend {profile.name!r}: {caught}",
@@ -2029,13 +2011,14 @@ class App(ctk.CTk):
                     if not dlg.winfo_exists():
                         return
                     test_button.configure(state=tk.NORMAL)
-                    status_label.configure(
-                        text=(
-                            t('server_manager_test_ok', count=count)
-                            if error is None
-                            else t('server_manager_test_failed', error=str(error))
-                        )
+                    message = (
+                        t('server_manager_test_ok', count=count)
+                        if error is None
+                        else t('server_manager_test_failed', error=str(error))
                     )
+                    if compression_unavailable:
+                        message += '\n' + t('server_manager_compression_unavailable')
+                    status_label.configure(text=message)
 
                 self._dispatch_ui(finish_test)
 
@@ -2047,11 +2030,12 @@ class App(ctk.CTk):
             entry.bind('<KeyRelease>', mark_dirty, add='+')
             entry.bind('<FocusOut>', save_on_focus_out, add='+')
 
-        def enabled_changed() -> None:
+        def checkbox_changed() -> None:
             mark_dirty()
             persist_profile(show_error=True)
 
-        enabled_checkbox.configure(command=enabled_changed)
+        enabled_checkbox.configure(command=checkbox_changed)
+        compression_checkbox.configure(command=checkbox_changed)
 
         ctk.CTkButton(left, text='+', width=42, command=add_profile).grid(
             row=2, column=0, padx=(10, 4), pady=(5, 10), sticky='w'
@@ -2066,7 +2050,7 @@ class App(ctk.CTk):
         ).grid(row=2, column=1, padx=(4, 10), pady=(5, 10), sticky='e')
 
         actions = ctk.CTkFrame(right, fg_color='transparent')
-        actions.grid(row=5, column=0, columnspan=2, padx=15, pady=15, sticky='e')
+        actions.grid(row=6, column=0, columnspan=2, padx=15, pady=(5, 10), sticky='e')
         test_button = ctk.CTkButton(
             actions,
             text=t('server_manager_test'),
@@ -2430,8 +2414,11 @@ class App(ctk.CTk):
             pass
 
     def update_queue_controls(self):
-        """Enable/disable and label the queue control buttons based on state."""
+        """Enable and label the job controls based on queue state."""
         if getattr(self, '_headless', False):
+            return
+        if get_ident() != self._ui_thread_id:
+            self._dispatch_ui(self.update_queue_controls)
             return
         try:
             has_running = len(self.queue.get_running_jobs()) > 0
@@ -2444,11 +2431,10 @@ class App(ctk.CTk):
             else:
                 self.queue_run_btn.configure(state=ctk.DISABLED)
 
-            # Stop button: enabled if something is running or pending
-            if has_running or has_pending:
-                self.queue_stop_btn.configure(state=ctk.NORMAL)
-            else:
-                self.queue_stop_btn.configure(state=ctk.DISABLED)
+            # Both Stop buttons act on the queue, even before progress is shown.
+            stop_state = ctk.NORMAL if has_running or has_pending else ctk.DISABLED
+            self.queue_stop_btn.configure(state=stop_state)
+            self.log_stop_btn.configure(state=stop_state)
 
             # Clear button: enabled if any job could be removed (all but running)
             if self.queue.has_inactive_jobs():
@@ -2697,7 +2683,10 @@ class App(ctk.CTk):
             if txt:
                 self._log_line_open = not txt.endswith('\n')
             if txt[:-1] != t('welcome_instructions'):
-                print(txt, end='')            
+                if self._console_log_line_live and not txt.startswith('\n'):
+                    print()
+                print(txt, end='')
+                self._console_log_line_live = False
             if not getattr(self, '_headless', False):
                 # partial binds the text now: the file part below rewrites txt,
                 # and from a worker thread this runs later, on the UI thread.
@@ -2720,7 +2709,7 @@ class App(ctk.CTk):
                 import sys
                 print(f"Critical error - both screen and file logging failed: {str(e)}\nOriginal error: {txt}\nOriginal traceback:\n{tb}", file=sys.stderr)
 
-    def _append_log_text(self, txt, tags, link, tb, where):
+    def _append_log_text(self, txt, tags, link, tb, where, *, live=False):
         if not hasattr(self, 'log_textbox') or not self.log_textbox.winfo_exists():
             return
         try:
@@ -2732,9 +2721,14 @@ class App(ctk.CTk):
             if link:
                 # A single tag comes as a string ('error'), several as a list.
                 tags = ([tags] if isinstance(tags, str) else tags) + self.hyperlink.add(partial(self.openLink, link))
+            if not txt.startswith('\n') and (self._screen_log_line_live
+                    or (live and self.log_textbox.get('end-1c linestart', 'end-1c'))):
+                self.log_textbox.insert(tk.END, '\n')
+                self.log_len += 1
             self.log_textbox.insert(tk.END, txt, tags)
             self.log_textbox.yview_moveto(1)
             self.log_len += len(txt)
+            self._screen_log_line_live = live
             self.log_textbox.configure(state=tk.DISABLED)
         except Exception as e:
             if where == 'both':
@@ -2748,12 +2742,14 @@ class App(ctk.CTk):
         if not hasattr(self, 'log_textbox') or not self.log_textbox.winfo_exists():
             return
         try:
-            self.log_textbox.configure(state=tk.NORMAL)
-            previous = self.log_textbox.get("end-1c linestart", "end-1c")
-            self.log_textbox.delete("end-1c linestart", "end-1c")
-            self.log_len = max(0, self.log_len - len(previous))
-            self.log_textbox.configure(state=tk.DISABLED)
-            self._append_log_text(txt, tags, link, tb, where)
+            if self._screen_log_line_live:
+                self.log_textbox.configure(state=tk.NORMAL)
+                previous = self.log_textbox.get("end-1c linestart", "end-1c")
+                self.log_textbox.delete("end-1c linestart", "end-1c")
+                self.log_len = max(0, self.log_len - len(previous))
+                self.log_textbox.configure(state=tk.DISABLED)
+                self._screen_log_line_live = False
+            self._append_log_text(txt, tags, link, tb, where, live=True)
         except Exception as error:
             if where == 'both':
                 self.log(
@@ -2772,15 +2768,16 @@ class App(ctk.CTk):
             self.logn(where='screen')
 
     def logr(self, txt: str = '', tags: list = [], where: str = 'both', link:str = '', tb: str = '') -> None:
-        """ Replace the last line of the log """
+        """ Update the live log line. """
         if where != 'file':
             print(f'\r{txt}', end='')
+            self._console_log_line_live = True
             if not getattr(self, '_headless', False):
                 self._dispatch_ui(
                     lambda: self._replace_log_text(txt, tags, link, tb, where)
                 )
         if where != 'screen':
-            self.log(txt, tags, 'file', link, tb)
+            self.logn(txt, tags, 'file', link, tb)
 
     def create_default_transcript_names(self, dir=None):
         self.transcript_files_list = []
@@ -3001,12 +2998,10 @@ class App(ctk.CTk):
             self.log_progress_bar.set(self.current_progress)
             if not self.log_progress_bar.winfo_ismapped():
                 self.log_progress_bar.pack(padx=(0,10), pady=0, expand=True, fill='x', anchor='sw', side='left')
-                self.log_stop_btn.configure(state=ctk.NORMAL)
         else:
             self.log_progress_bar.set(0)
             if self.log_progress_bar.winfo_ismapped():
                 self.log_progress_bar.pack_forget()
-                self.log_stop_btn.configure(state=ctk.DISABLED)
         
         # Update progress of currently running job in queue table
         if progr >= 0:
@@ -3093,8 +3088,7 @@ class App(ctk.CTk):
                 language_name=self.option_menu_language.get(),
                 transcription_model=transcription_model,
                 diarization_model=select_diarization_model(
-                    self.inference_backend, transcription_model,
-                    _num_speakers(self.option_menu_speaker.get()),
+                    self.inference_backend, transcription_model
                 ),
                 speaker_detection=self.option_menu_speaker.get(),
                 speaker_names=self.entry_speaker_names.get(),
@@ -3113,7 +3107,7 @@ class App(ctk.CTk):
         
         return queue
 
-    def _apply_speaker_name(self, speaker, job, warn=True):
+    def _apply_speaker_name(self, speaker, job):
         """Map a diarization speaker label (e.g. "S01" or "//S01") to the name
         it is written under: a user-provided name, or a number. Both are assigned
         in the order speakers first appear in the transcript, so the first person
@@ -3150,7 +3144,7 @@ class App(ctk.CTk):
                 # "auto" (the count is only known now), so note it in the log —
                 # non-modal, so it never interrupts an unattended run. idx grows
                 # by one per new speaker, so this is the first overflow.
-                if names and idx == len(names) and warn:
+                if names and idx == len(names):
                     self.logn()
                     self.logn(t('warn_speaker_names_more_speakers', n_names=len(names)), 'error')
         name = mapping[base]
@@ -3168,7 +3162,6 @@ class App(ctk.CTk):
         queue_start_time = datetime.datetime.now()
         queue_jobs_processed = 0
         job = None
-        stopped_by_user = False  # Stop pressed while the job ran, which still finished
         self.cancel = False
 
         try:
@@ -3210,10 +3203,6 @@ class App(ctk.CTk):
                     self._process_single_job(job)
                     
                     queue_jobs_processed += 1
-                    # Both Stop buttons mark the running job CANCELING; a job
-                    # that finishes anyway (Stop during the voice check, whose
-                    # transcript is complete) is FINISHED from here on.
-                    stopped_by_user = job.status == JobStatus.CANCELING
                     job.set_finished()
                     self.update_queue_table()
                     
@@ -3260,10 +3249,7 @@ class App(ctk.CTk):
                     and job \
                     and job.output_format == 'html' \
                     and job.status == JobStatus.FINISHED \
-                    and not stopped_by_user \
                     and get_config_flag('auto_edit_transcript', True):
-                # (Whoever pressed Stop wants no editor, even for a transcript
-                # that was complete when the voice check was stopped.)
                 self.launch_editor(job.transcript_file)
             elif queue_jobs_processed > 1 and not getattr(self, '_headless', False):
                 # if more than one job has been processed, switch to queue tab for an overview 
@@ -3289,17 +3275,26 @@ class App(ctk.CTk):
         self.update_queue_table()
         
         tmpdir = TemporaryDirectory('noScribe')
-        remote_audio = model_uses_remote_backend(
+        transcription_suffix = remote_audio_suffix(
             self.inference_backend, job.transcription_model
-        ) or (
-            job.diarization_enabled
-            and model_uses_remote_backend(
+        )
+        diarization_suffix = (
+            remote_audio_suffix(
                 self.inference_backend, job.diarization_model
             )
+            if job.diarization_enabled else None
         )
         tmp_audio_file = os.path.join(tmpdir.name, 'tmp_audio.wav')
-        tmp_remote_audio_file = (
-            os.path.join(tmpdir.name, 'tmp_audio.flac') if remote_audio else None
+        remote_audio_files = {
+            suffix: os.path.join(tmpdir.name, f'tmp_audio{suffix}')
+            for suffix in (transcription_suffix, diarization_suffix)
+            if suffix is not None
+        }
+        needs_local_audio = transcription_suffix is None or (
+            job.diarization_enabled and diarization_suffix is None
+        )
+        primary_audio_file = (
+            tmp_audio_file if needs_local_audio else remote_audio_files[transcription_suffix]
         )
         orig_transcript_file = job.transcript_file
         speaker_setting = _job_speaker_setting(job)
@@ -3312,12 +3307,9 @@ class App(ctk.CTk):
             model_name = transcription_model_name(
                 self.transcription_model_names, job.transcription_model
             )
-            # The engines behind the speakers and the text, for the header and
-            # the log ("loading_nemotron", "loading_voxtral").
-            diarization_engine = self._model_engine(job.diarization_model, 'pyannote')
+            option_info = format_transcript_options(job, model_name)
+            # The engine behind the text, for the log ("loading_voxtral").
             transcription_engine = self._model_engine(job.transcription_model, 'whisper')
-            option_info = format_transcript_options(
-                job, model_name, self._model_display_name(job.diarization_model))
 
             # Create log file
             if not os.path.exists(f'{config_dir}/log'):
@@ -3343,71 +3335,38 @@ class App(ctk.CTk):
                 self.logn()
                 self.logn(t('start_audio_conversion'), 'highlight')
 
-                try:
-                    # Add audio conversion job.
-                    self._ffmpeg_proc = audio.convert.ToWav(
-                        Path(job.audio_file),
-                        Path(tmp_audio_file),
-                        force=True
-                    )
-                    self._ffmpeg_proc.open()
-
-                    if job.start > 0:
-                        self._ffmpeg_proc.seek(job.start)
-
-                    if job.stop > 0:
-                        self._ffmpeg_proc.stop_after(job.stop)
-
-                    # Poll loop to allow responsive cancel during conversion
-                    while self._ffmpeg_proc.convert():
-                        if self.cancel:
-                            # TODO: replace this with an UserCancelException or
-                            # similar.
-                            raise Exception(t('err_user_cancelation'))
-
-                    # Conversion can begin before the requested start by part
-                    # of a frame, or later if a video's audio track is delayed.
-                    # Use its actual media position for all exported timestamps.
-                    transcript_start = self._ffmpeg_proc.start_offset_ms
-
-                except Exception as e:
-                    traceback_str = traceback.format_exc()
-
-                    # Distinguish cancel vs. real error during audio conversion
-                    if str(e) == t('err_user_cancelation') or self.cancel:
-                        job.set_canceled(t('err_user_cancelation'))
-                        self.update_queue_table()
-                        raise e
-                    else:
-                        job.set_error(f"{t('err_converting_audio')}: {e}", traceback_str)
-                        self.update_queue_table()
-                        raise Exception(t('err_ffmpeg'), job.error_message) from e
-
-                finally:
-                    decode_error_count = getattr(self._ffmpeg_proc, "decode_error_count", 0)
-                    if self._ffmpeg_proc is not None:
-                        self._ffmpeg_proc.close()
-                        self._ffmpeg_proc = None
-
-                if decode_error_count > 0:
-                    self.logn(
-                        t(
-                            'audio_conversion_skipped_invalid_packets',
-                            count=decode_error_count,
-                        )
-                    )
-
-                if tmp_remote_audio_file:
+                converters = {
+                    '.wav': audio.convert.ToWav,
+                    '.flac': audio.convert.ToFlac,
+                    '.opus': audio.convert.ToOpus,
+                }
+                audio_outputs = [primary_audio_file]
+                audio_outputs.extend(
+                    path for path in remote_audio_files.values() if path != primary_audio_file
+                )
+                for audio_output in audio_outputs:
+                    is_primary = audio_output == primary_audio_file
+                    from_original = is_primary or not needs_local_audio
+                    source = Path(job.audio_file if from_original else tmp_audio_file)
+                    target = Path(audio_output)
                     try:
-                        self._ffmpeg_proc = audio.convert.ToFlac(
-                            Path(tmp_audio_file),
-                            Path(tmp_remote_audio_file),
-                            force=True,
-                        )
+                        self._ffmpeg_proc = converters[target.suffix](source, target, force=True)
                         self._ffmpeg_proc.open()
+                        if from_original:
+                            if job.start > 0:
+                                self._ffmpeg_proc.seek(job.start)
+                            if job.stop > 0:
+                                self._ffmpeg_proc.stop_after(job.stop)
+
                         while self._ffmpeg_proc.convert():
                             if self.cancel:
                                 raise Exception(t('err_user_cancelation'))
+
+                        if is_primary:
+                            # The first sample can differ from the requested start
+                            # when seeking or when a video's audio track is delayed.
+                            transcript_start = self._ffmpeg_proc.start_offset_ms
+                            decode_error_count = self._ffmpeg_proc.decode_error_count
                     except Exception as e:
                         traceback_str = traceback.format_exc()
                         if str(e) == t('err_user_cancelation') or self.cancel:
@@ -3423,6 +3382,11 @@ class App(ctk.CTk):
                         if self._ffmpeg_proc is not None:
                             self._ffmpeg_proc.close()
                             self._ffmpeg_proc = None
+                    if is_primary and decode_error_count > 0:
+                        self.logn(t(
+                            'audio_conversion_skipped_invalid_packets',
+                            count=decode_error_count,
+                        ))
                 self.logn(t('audio_conversion_finished'))
                 self.set_progress(1, 100, speaker_setting)
                 remote_workflow_result = None
@@ -3437,7 +3401,7 @@ class App(ctk.CTk):
                 )
 
                 #-------------------------------------------------------
-                # 2) Speaker identification (diarization) with pyannote
+                # 2) Speaker identification (diarization)
 
                 # Helper Functions:
 
@@ -3462,9 +3426,6 @@ class App(ctk.CTk):
                     ol_len = overlap_end - overlap_start + 1
                     return ol_len / ts_len
 
-                def short_label(label):
-                    return f'S{label[8:]}'  # "SPEAKER_01" > "S01"
-
                 def find_speaker(
                     diarization: list[DiarizationSegment],
                     transcript_start,
@@ -3487,7 +3448,7 @@ class App(ctk.CTk):
                             break
 
                         current_segment_len = segment.end_ms - segment.start_ms # Length of the current segment
-                        current_segment_spkr = short_label(segment.label)
+                        current_segment_spkr = f'S{segment.label[8:]}' # shorten the label: "SPEAKER_01" > "S01"
 
                         if overlap_found >= overlap_threshold: # we already found a fitting segment, compare length now
                             if (t >= overlap_threshold) and (current_segment_len < segment_len): # found a shorter (= better fitting) segment that also overlaps well
@@ -3514,34 +3475,28 @@ class App(ctk.CTk):
 
                         self.logn()
                         self.logn(t('start_identifying_speakers'), 'highlight')
-                        self.logn(t(f'loading_{diarization_engine}'
-                                    if diarization_engine in ('pyannote', 'nemotron')
-                                    else 'loading_pyannote'))
+                        diarization_engine = self._diarization_engine(job)
+                        if diarization_engine in ('nemotron', 'pyannote'):
+                            self.logn(t(f'loading_{diarization_engine}'))
                         # self.set_progress(1, 100, speaker_setting)
 
                         while not remote_workflow_pending:
                             try:
-                                diarization_audio = (
-                                    tmp_remote_audio_file
-                                    if model_uses_remote_backend(
-                                        self.inference_backend,
-                                        job.diarization_model,
-                                    )
-                                    else tmp_audio_file
+                                diarization_audio = remote_audio_files.get(
+                                    diarization_suffix, tmp_audio_file
                                 )
                                 diarization_result = self._run_diarize_subprocess(
                                     diarization_audio, job
                                 )
                                 diarization = list(diarization_result)
+                                self._warn_diarization_limit(job, diarization)
                                 break
                             except Exception as err:
                                 if self._handle_cuda_fallback(
-                                    'pyannote', err, job
-                                ):  # 'pyannote' stands for the local diarization
+                                    diarization_engine, err, job
+                                ):
                                     continue
                                 raise
-
-                        self._say_if_all_channels_used(job, diarization)
 
                         if not remote_workflow_pending:
                             # write segments to log file
@@ -3671,12 +3626,20 @@ class App(ctk.CTk):
                             self.logn(t('rescue_saving', file=job.transcript_file), 'error', link=f'file://{job.transcript_file}')
                             last_auto_save = datetime.datetime.now()
 
-                    # VAD data for pause adjustment (audio is 16 kHz mono PCM
-                    # after conversion by PyAV, so the header gives its length).
+                    # Derive pause boundaries from the primary audio, including
+                    # the upload file when the entire job runs remotely.
                     vad_threshold = self.worker_settings.vad_threshold
                     sampling_rate = 16000
-                    with wave.open(tmp_audio_file) as wav:
-                        duration = wav.getnframes() / wav.getframerate()
+                    try:
+                        # PCM WAV after conversion by PyAV: the header gives its length.
+                        with wave.open(primary_audio_file) as wav:
+                            duration = wav.getnframes() / wav.getframerate()
+                        audio_array = None
+                    except wave.Error:
+                        # A compressed upload (FLAC, Ogg Opus) has no frame count in
+                        # its header: decode it now, once, and hand it to Silero.
+                        audio_array = decode_audio(primary_audio_file, sampling_rate=sampling_rate)
+                        duration = audio_array.shape[0] / sampling_rate
                     try:
                         vad_parameters = VadOptions(min_silence_duration_ms=500,
                                                     threshold=vad_threshold,
@@ -3690,8 +3653,11 @@ class App(ctk.CTk):
                     # pauses before the first segment, and ahead of the worker
                     # it held up every job by ~10 s per audio hour (M1 Max).
                     def detect_speech():
-                        return get_speech_timestamps(
-                            decode_audio(tmp_audio_file, sampling_rate=sampling_rate), vad_parameters)
+                        nonlocal audio_array
+                        audio, audio_array = audio_array, None  # not held for the whole job
+                        if audio is None:
+                            audio = decode_audio(primary_audio_file, sampling_rate=sampling_rate)
+                        return get_speech_timestamps(audio, vad_parameters)
                     executor = ThreadPoolExecutor(max_workers=1)
                     vad_future = executor.submit(detect_speech)
                     executor.shutdown(wait=False)  # its thread ends with this one task
@@ -3746,30 +3712,38 @@ class App(ctk.CTk):
                         first_segment = True
                         job.speaker_name_map = {}
                         job.has_partial_transcript = False
-                        # A server that retries the transcription streams it again
-                        # from the start; the first attempt must not be checked.
-                        voice_segments.clear()
 
-                    # For noScribe.voice_check: every segment as streamed, with the
-                    # speaker it was written under and whether it only inherited
-                    # that speaker because the diarization was silent there.
-                    voice_segments = []
+                    segmentation = None
 
-                    def on_segment(segment: TranscriptionSegment, speaker_override=None):
-                        """Write one segment. With speaker_override the transcript is
-                        being written a second time (check_voices): the speaker is
-                        given, and log, autosave and progress stay quiet."""
+                    def use_diarization(result):
+                        nonlocal segmentation
+                        if self._diarization_engine(job) == 'nemotron':
+                            segmentation = NemotronSegmentation(result)
+
+                    if diarization_result is not None:
+                        use_diarization(diarization_result)
+
+                    def on_segment(segment: TranscriptionSegment, *, language: str | None = None):
+                        if segmentation is None or not segment.text or not segment.text.strip():
+                            write_passage(segment)
+                            return
+                        for passage in segmentation.passages(segment, language=language or job.language):
+                            label = passage.label
+                            if label.startswith('SPEAKER_'):
+                                label = 'S' + label[8:]
+                            if passage.overlapping and job.overlapping and speaker and speaker != label:
+                                label = '//' + label
+                            write_passage(passage.segment, label, adjust_timing=passage.segment is segment)
+
+                    def write_passage(segment: TranscriptionSegment, assigned_speaker=None, *, adjust_timing=True):
                         nonlocal first_segment, last_segment_end, last_timestamp_ms, p, speaker, speaker_disp, prev_speaker
-                        quiet = speaker_override is not None
-                        say = (lambda *args, **kwargs: None) if quiet else self.log
-                        sayn = (lambda *args, **kwargs: None) if quiet else self.logn
                         # Empty segments must not create speaker labels, pauses,
                         # or autosaves that look like a meaningful transcript.
                         if not segment.text or not segment.text.strip():
                             return
 
-                        as_streamed = _segment_dict(segment)  # before the pause adjustment
-                        segment = adjust_for_pause(segment)
+                        if adjust_timing:
+                            segment = adjust_for_pause(segment)
 
                         # get time of the segment in milliseconds
                         start = round(segment.start * 1000.0)
@@ -3801,11 +3775,11 @@ class App(ctk.CTk):
                             a.name = f'ts_{orig_audio_start_pause}_{orig_audio_end_pause}_{speaker_disp}'
                             a.appendText(pause_str)
                             p.appendChild(a)
-                            say(pause_str)
+                            self.log(pause_str)
                             if first_segment:
-                                sayn()
-                                sayn()
-                        last_segment_end = end
+                                self.logn()
+                                self.logn()
+                        last_segment_end = max(last_segment_end, end)
 
                         # write text to the doc
                         # diarization (speaker detection)?
@@ -3819,11 +3793,16 @@ class App(ctk.CTk):
                             # means two speakers who were given the same name still
                             # start separate paragraphs, and a name that happens to
                             # begin with "//" is not mistaken for the overlap marker.
-                            new_speaker = find_speaker(diarization, start, end) if speaker_override is None else speaker_override
+                            new_speaker = (find_speaker(diarization, start, end)
+                                           if assigned_speaker is None else assigned_speaker)
                             new_speaker_disp = self._apply_speaker_name(new_speaker, job)
                             if (speaker != new_speaker) and (new_speaker != ''): # speaker change
                                 if new_speaker[:2] == '//': # is overlapping speech, create no new paragraph
-                                    prev_speaker = speaker
+                                    if speaker.startswith('//'):
+                                        p.lastElementChild.appendText('//')
+                                        self.log('//')
+                                    else:
+                                        prev_speaker = speaker
                                     speaker = new_speaker
                                     speaker_disp = new_speaker_disp
                                     seg_text = f' {speaker_disp}:{seg_text}'
@@ -3840,12 +3819,12 @@ class App(ctk.CTk):
                                             last_elem.appendText('//')
                                         else:
                                             p.appendText('//')
-                                        say('//')
+                                        self.log('//')
                                     p = d.createElement('p')
                                     main_body.appendChild(p)
                                     if not first_segment:
-                                        sayn()
-                                        sayn()
+                                        self.logn()
+                                        self.logn()
                                     speaker = new_speaker
                                     speaker_disp = new_speaker_disp
                                     # add timestamp
@@ -3890,8 +3869,8 @@ class App(ctk.CTk):
                         # Keep the live transcript visible without persisting its
                         # contents in the job log. Count only the original text,
                         # before speaker labels and timestamps were added.
-                        say(seg_text, where='screen')
-                        sayn(
+                        self.log(seg_text, where='screen')
+                        self.logn(
                             f'Segment received: start={utils.ms_to_str(orig_audio_start, include_ms=True)} '
                             f'end={utils.ms_to_str(orig_audio_end, include_ms=True)} '
                             f'chars={len(segment.text)}',
@@ -3899,10 +3878,6 @@ class App(ctk.CTk):
                         )
                         
                         first_segment = False
-                        if quiet:
-                            return
-                        inherited = job.diarization_enabled and new_speaker == ''
-                        voice_segments.append((as_streamed, speaker, inherited))
 
                         # auto save periodically
                         nonlocal last_auto_save
@@ -3924,110 +3899,10 @@ class App(ctk.CTk):
                                 self.set_progress(3, progr, speaker_setting)
                             except Exception:
                                 pass
-
-                    def check_voices():
-                        """Second look at every passage's speaker (noScribe.voice_check).
-
-                        Runs when the transcript is complete, so nothing here can
-                        cost a finished job: on any failure the transcript stays
-                        as the diarization alone had it.
-                        """
-                        nonlocal first_segment, main_body
-                        turns = [{'start': turn.start_ms, 'end': turn.end_ms, 'label': short_label(turn.label)}
-                                 for turn in diarization]
-                        evidence = self._voice_evidence(diarization_result, job, tmp_audio_file, turns, short_label)
-                        if evidence is None or len(evidence.labels) < 2 or not voice_segments:
-                            return
-                        if self.cancel:  # Stop came just before: start nothing
-                            raise Exception(t('err_user_cancelation'))
-                        save_doc()  # the transcript as it stands, before anything is touched
-                        self.logn()
-                        self.logn()
-                        self.logn(t('voice_check_start'))
-                        passages, moves = voice_check.relabel(voice_segments, turns, evidence)
-                        if moves:
-                            # Write the transcript again from the top, header kept.
-                            written = d.asHTML()
-                            # Names go to the voices in the order they are first
-                            # heard, as everywhere (the user enters them in that
-                            # order), and the check may have changed who that is.
-                            # But a voice the check brings in beyond the names given
-                            # must not take one from a voice that had it: with two
-                            # names for S00 and S01, a passage moved to a third label
-                            # would take the second name and leave the speaker the
-                            # user saw under it unnamed. So the voices that had a
-                            # name, and as many newcomers as names are left over,
-                            # share the names in the order heard; the other
-                            # newcomers are numbered after them.
-                            names_given = job.speaker_name_map
-                            names = job.speaker_names or []
-                            reset_transcript()
-                            try:
-                                heard = list(dict.fromkeys(s.lstrip('/') for _, s in passages if s.lstrip('/')))
-                                named = {label for label, name in names_given.items() if name in names}
-                                newcomers = [label for label in heard if label not in named]
-                                free = max(0, len(names) - (len(heard) - len(newcomers)))
-                                lead = named | set(newcomers[:free])
-                                job.speaker_name_map = {}
-                                for label in [l for l in heard if l in lead] + newcomers[free:]:
-                                    self._apply_speaker_name(label, job, warn=False)
-                                for passage, written_under in passages:
-                                    if self.cancel:
-                                        raise Exception(t('err_user_cancelation'))
-                                    on_segment(TranscriptionSegment.from_mapping(passage), written_under)
-                            except Exception:
-                                job.speaker_name_map = names_given
-                                # Half a rewrite is worse than none: put back what was
-                                # there. Of the writer's state only first_segment is
-                                # still read (it decides whether the file is saved).
-                                d.parseStr(written)
-                                main_body = d.getElementsByClassName('WordSection1')[0]
-                                first_segment = False  # there is a transcript: save it
-                                raise
-                            if len(names_given) <= len(names) < len(job.speaker_name_map):
-                                # More voices than names, and news: the rewrite
-                                # brought one in. Said only now that it stands.
-                                self.logn(t('warn_speaker_names_more_speakers', n_names=len(names)), 'error')
-                            # What moved, under the names it was and is written with --
-                            # where and how long, not what was said: the log file
-                            # keeps no transcript text.
-                            def shown(label, mapping):
-                                return ('//' if label.startswith('//') else '') + mapping.get(label.lstrip('/'), label.lstrip('/'))
-                            def at(seconds):
-                                return utils.ms_to_str(transcript_start + round(seconds * 1000))
-                            for passage, before, after in moves:
-                                self.logn(f"voice check: {at(passage['start'])} "
-                                          f"{shown(before, names_given)} -> {shown(after, job.speaker_name_map)} "
-                                          f"end={at(passage['end'])} chars={len(passage['text'].strip())}", where='file')
-                        self.logn(t('voice_check_done', count=len(moves)))
-
-                    def run_voice_check():
-                        """check_voices(), where a failure costs only the check.
-
-                        The transcript is complete by now, so Stop -- pressed
-                        during the check, which can take minutes, or just before
-                        it -- ends the check (its worker is already terminated)
-                        and the job finishes with the speakers as diarized."""
-                        if not (diarization and voice_check.enabled(get_config('voice_check', 'True'))):
-                            return
-                        try:
-                            check_voices()
-                        except Exception as err:
-                            self.logn(f'Voice check skipped: {err}', where='file')
-                            if self.cancel:
-                                self.logn(t('voice_check_canceled'))
-                            else:
-                                self.logn(traceback.format_exc(), where='file')
-                                self.logn(t('voice_check_skipped'))
                     
                     try:
-                        transcription_audio = (
-                            tmp_remote_audio_file
-                            if model_uses_remote_backend(
-                                self.inference_backend,
-                                job.transcription_model,
-                            )
-                            else tmp_audio_file
+                        transcription_audio = remote_audio_files.get(
+                            transcription_suffix, tmp_audio_file
                         )
                         # Until the engine reports progress of its own, on_segment
                         # moves the bar (here and on a server, for every job anew).
@@ -4040,10 +3915,8 @@ class App(ctk.CTk):
                                 diarization=diarization,
                                 transcript_start=transcript_start,
                                 on_reset=reset_transcript,
+                                on_diarization=use_diarization,
                             )
-                            # What the server's diarization brought besides its
-                            # turns (Nemotron's probabilities), for the voice check.
-                            diarization_result = remote_workflow_result.diarization
                             info = remote_workflow_result.transcription_info
                             if info is None:
                                 raise InferenceWorkerError(
@@ -4053,12 +3926,10 @@ class App(ctk.CTk):
                             info = self._run_whisper_subprocess_stream(
                                 transcription_audio, job, on_segment,
                                 diarization=diarization_result,
-                                **({'on_reset': reset_transcript} if model_uses_remote_backend(
-                                    self.inference_backend, job.transcription_model) else {}),
+                                **({'on_reset': reset_transcript} if transcription_suffix else {}),
                             )
                         if first_segment:
                             raise ValueError(t('err_empty_transcript'))
-                        run_voice_check()
                         transcription_success = True
                         # if self.cancel:
                         #    raise Exception(t('err_user_cancelation')) 
@@ -4076,6 +3947,9 @@ class App(ctk.CTk):
                             raise
                     finally:
                         if not first_segment:
+                            if speaker.startswith('//') and p.lastElementChild:
+                                p.lastElementChild.appendText('//')
+                                self.log('//')
                             save_doc()
                             job.has_partial_transcript = job.status != JobStatus.FINISHED
                             # A canceled or failed job saves its transcript under
@@ -4175,86 +4049,11 @@ class App(ctk.CTk):
             tk.messagebox.showerror(title='noScribe', message=f'Error starting transcription: {str(e)}')
 
     def _model_engine(self, model: ModelRef, default: str) -> str:
-        """The engine a model runs on ('whisper', 'voxtral', 'pyannote', 'nemotron')."""
+        """The engine a model runs on ('whisper', 'voxtral')."""
         try:
             return self.inference_backend.get_model(model).engine or default
         except Exception:
             return default
-
-    def _model_display_name(self, model: ModelRef) -> str | None:
-        try:
-            return self.inference_backend.get_model(model).display_name
-        except Exception:
-            return None
-
-    def _voice_evidence(self, diarization_result, job, tmp_audio_file, turns, short_label):
-        """The voice check's second opinion, from what the diarization brought: a
-        model's own speaker probabilities (local-nemotron's, here or on a
-        server), else the speaker centroids a local diarization plugin returns
-        under its own backend ID (local-pyannote does), against which the voice
-        of every passage is then embedded by a second call to the same plugin.
-        None for centroids from a server, which that call would send the audio
-        to again, and for a diarization with neither."""
-        extensions = getattr(diarization_result, 'extensions', None) or {}
-        probabilities = (extensions.get(LOCAL_NEMOTRON_BACKEND) or {}).get('probabilities')
-        if probabilities:
-            from .nemotron_mp_worker import decode_probabilities
-            named = {turn['label'] for turn in turns}
-            return voice_check.Probabilities(
-                decode_probabilities(probabilities),
-                {short_label(label): column for column, label in enumerate(probabilities['columns'])
-                 if short_label(label) in named},
-                probabilities['frame_s'])
-        model = job.diarization_model
-        if model_uses_remote_backend(self.inference_backend, model):
-            return None
-        centroids = (extensions.get(model.backend_id) or {}).get('centroids') or {}
-        return voice_check.Voice(
-            {short_label(k): v for k, v in centroids.items()},
-            lambda spans: self._run_voice_embeddings(tmp_audio_file, job, spans))
-
-    def _run_voice_embeddings(self, tmp_audio_file: str, job, spans):
-        """One speaker embedding per [start_s, end_s] span, for noScribe.voice_check.
-
-        A second, short call to the diarization plugin, with `embed_spans` under
-        its backend ID: the embedding model lives in its worker, and the spans
-        only exist once the transcript does. A failure raises, and
-        run_voice_check() keeps it from costing the job."""
-        backend_id = job.diarization_model.backend_id
-        request = DiarizationRequest(
-            audio_path=tmp_audio_file,
-            model=job.diarization_model,
-            extensions={backend_id: {'embed_spans': spans}},
-        )
-
-        progress_open = False  # logr leaves its progress line without a line end
-
-        def close_progress() -> None:
-            nonlocal progress_open
-            if progress_open:
-                self.logn()
-                progress_open = False
-
-        def log_message(level: str, message: str) -> None:
-            close_progress()
-            self.logn('PyAnnote: ' + message, where='file')
-
-        def update_progress(step: str, percent: int) -> None:
-            nonlocal progress_open
-            self.logr(f'{step}: {percent}%')
-            progress_open = True
-
-        try:
-            result = self.inference_backend.diarize(
-                request,
-                on_log=log_message,
-                on_progress=update_progress,
-                is_cancelled=lambda: self.cancel,
-                **({'device_override': 'cpu'} if job.pyannote_cpu_fallback else {}),
-            )
-        finally:
-            close_progress()
-        return (result.extensions.get(backend_id) or {}).get('embeddings') or []
 
     def _handle_cuda_fallback(self, component: str, error: Exception, job: TranscriptionJob) -> bool:
         """Automatically retry the affected component once on CPU for this job."""
@@ -4268,17 +4067,21 @@ class App(ctk.CTk):
             return False
 
         registry = getattr(self, 'inference_backend', None)
-        engine = component
         if registry is not None:
-            model = job.diarization_model if component == 'pyannote' else job.transcription_model
-            expected_backends = LOCAL_DIARIZATION_BACKENDS if component == 'pyannote' else {LOCAL_WHISPER_BACKEND: 'whisper'}
-            if model.backend_id not in expected_backends:
+            model = job.transcription_model if component == 'whisper' else job.diarization_model
+            expected_backend = {'whisper': LOCAL_WHISPER_BACKEND,
+                                'pyannote': LOCAL_DIARIZATION_BACKEND,
+                                'nemotron': LOCAL_NEMOTRON_BACKEND}.get(component)
+            if model.backend_id != expected_backend:
                 return False
             if registry.get(model.backend_id).settings.device != 'auto':
                 return False
-            engine = expected_backends[model.backend_id]
 
-        if component == 'pyannote':
+        if component == 'nemotron':
+            if (registry is None and force_nemotron_cpu) or job.nemotron_cpu_fallback:
+                return False
+            job.nemotron_cpu_fallback = True
+        elif component == 'pyannote':
             if (registry is None and force_pyannote_cpu) or job.pyannote_cpu_fallback:
                 return False
             job.pyannote_cpu_fallback = True
@@ -4292,17 +4095,17 @@ class App(ctk.CTk):
         job.gpu_errors[component] = error
         if error.classification == 'worker_crash':
             message = t('gpu_worker_crash_retry',
-                        component={'pyannote': 'PyAnnote', 'nemotron': 'Nemotron'}.get(engine, 'Whisper'),
+                        component={'pyannote': 'PyAnnote', 'nemotron': 'Nemotron', 'whisper': 'Whisper'}[component],
                         exitcode=error.exitcode, stage=error.stage,
-                        option=f'force_{engine}_cpu')
+                        option=f'force_{component}_cpu')
         else:
-            message = t(f'{engine}_cuda_retry')
+            message = t(f'{component}_cuda_retry')
         self.logn(message, 'highlight')
         return True
 
     def _run_whisper_subprocess_stream(self, tmp_audio_file: str, job, on_segment, diarization=None, on_reset=None):
-        """Run the transcription plugin (Faster-Whisper, Voxtral, a server)
-        through the UI-independent backend."""
+        """Run Faster-Whisper through the UI-independent local backend."""
+        language = None
         request = TranscriptionRequest(
             audio_path=tmp_audio_file,
             model=job.transcription_model,
@@ -4312,7 +4115,7 @@ class App(ctk.CTk):
             diarization=diarization,
             # Local plugins only: a server without queued workflows refuses any
             # request with extensions (RemoteHttpPlugin.transcribe).
-            extensions=({} if model_uses_remote_backend(self.inference_backend, job.transcription_model)
+            extensions=({} if remote_audio_suffix(self.inference_backend, job.transcription_model)
                         else _job_extension(job)),
         )
 
@@ -4336,6 +4139,8 @@ class App(ctk.CTk):
             self.set_progress(3, percent, _job_speaker_setting(job))
 
         def show_status(message_id: str, params: dict, level: str) -> None:
+            nonlocal language
+            language = _whisper_language_from_status(message_id, params) or language
             if message_id == 'server_queue_wait':
                 if job.status != JobStatus.WAITING_FOR_SERVER:
                     job.status = JobStatus.WAITING_FOR_SERVER
@@ -4351,7 +4156,12 @@ class App(ctk.CTk):
 
         def stream_segment(segment: TranscriptionSegment) -> None:
             mark_transcription_started()
-            on_segment(segment)
+            on_segment(segment, language=language)
+
+        def reset_stream() -> None:
+            nonlocal language
+            language = None
+            on_reset()
 
         try:
             return self.inference_backend.transcribe(
@@ -4362,7 +4172,7 @@ class App(ctk.CTk):
                 on_progress=update_progress,
                 is_cancelled=lambda: self.cancel,
                 **({'device_override': 'cpu'} if job.whisper_cpu_fallback else {}),
-                **({'on_reset': on_reset} if on_reset is not None else {}),
+                **({'on_reset': reset_stream} if on_reset is not None else {}),
             )
         except (InferenceWorkerError, WorkerError) as error:
             self.end_open_line()
@@ -4385,15 +4195,18 @@ class App(ctk.CTk):
         diarization: list[DiarizationSegment],
         transcript_start: int | None = None,
         on_reset=lambda: None,
+        on_diarization=lambda _result: None,
     ):
         """Run diarization and transcription with one queued remote upload."""
-        name = self._diarization_name(job)
+        engine = self._diarization_engine(job)
+        diarization_name = {'nemotron': 'Nemotron', 'pyannote': 'PyAnnote'}.get(engine, engine)
+        language = None
         request = InferenceWorkflowRequest(
             audio_path=tmp_audio_file,
             diarization=DiarizationRequest(
                 audio_path=tmp_audio_file,
                 model=job.diarization_model,
-                num_speakers=job.num_speakers,
+                num_speakers=None if engine == 'nemotron' else job.num_speakers,
             ),
             transcription=TranscriptionRequest(
                 audio_path=tmp_audio_file,
@@ -4405,6 +4218,7 @@ class App(ctk.CTk):
         )
 
         def handle_event(event: dict) -> None:
+            nonlocal language
             event_type = event.get('type')
             operation = event.get('operation')
             if event_type == 'task_started':
@@ -4412,6 +4226,7 @@ class App(ctk.CTk):
                     job.status = JobStatus.SPEAKER_IDENTIFICATION
                     self.update_queue_table()
                 elif operation == 'transcription':
+                    language = None
                     if event.get('retry'):
                         on_reset()
                     job.status = JobStatus.TRANSCRIPTION
@@ -4424,6 +4239,8 @@ class App(ctk.CTk):
             elif event_type == 'status':
                 message_id = str(event.get('message_id') or '')
                 params = event.get('params') or {}
+                if operation == 'transcription':
+                    language = _whisper_language_from_status(message_id, params) or language
                 if message_id == 'server_queue_wait':
                     if job.status != JobStatus.WAITING_FOR_SERVER:
                         job.status = JobStatus.WAITING_FOR_SERVER
@@ -4442,7 +4259,7 @@ class App(ctk.CTk):
             elif event_type == 'log':
                 message = str(event.get('msg') or '')
                 if operation == 'diarization':
-                    self.logn(f'{name} ' + message, where='file')
+                    self.logn(f'{diarization_name}: {message}', where='file')
                 else:
                     self.logn(
                         message,
@@ -4451,30 +4268,16 @@ class App(ctk.CTk):
             elif event_type == 'progress' and event.get('pct') is not None:
                 percent = float(event['pct'])
                 if operation == 'diarization':
-                    step = str(event.get('step') or '')
-                    self.logr(f'{step}: {int(percent)}%')
-                    if step == 'segmentation':
-                        self.set_progress(
-                            2,
-                            percent * 0.3,
-                            _job_speaker_setting(job),
-                        )
-                    elif step == 'embeddings':
-                        self.set_progress(
-                            2,
-                            30 + (percent * 0.7),
-                            _job_speaker_setting(job),
-                        )
-                    elif step == 'diarization':  # a worker without steps reports the whole
-                        self.set_progress(2, percent, _job_speaker_setting(job))
+                    self._update_diarization_progress(str(event.get('step') or ''), percent, job)
                 elif operation == 'transcription':
                     self._engine_progress = True
                     self.set_progress(3, percent, _job_speaker_setting(job))
 
-        def receive_diarization(segments) -> None:
+        def receive_diarization(result) -> None:
             offset = job.start if transcript_start is None else transcript_start
-            diarization[:] = segments
-            self._say_if_all_channels_used(job, diarization)
+            diarization[:] = result
+            on_diarization(result)
+            self._warn_diarization_limit(job, diarization)
             for segment in diarization:
                 line = f'{utils.ms_to_str(offset + segment.start_ms, include_ms=True)} - {utils.ms_to_str(offset + segment.end_ms, include_ms=True)} {segment.label}'
                 self.logn(line, where='file')
@@ -4483,51 +4286,51 @@ class App(ctk.CTk):
         return self.inference_backend.run_workflow(
             request,
             on_event=handle_event,
-            on_transcription_segment=on_segment,
+            on_transcription_segment=lambda segment: on_segment(segment, language=language),
             on_diarization_result=receive_diarization,
             is_cancelled=lambda: self.cancel,
         )
 
-    def _diarization_name(self, job) -> str:
-        """The diarization engine as the log names it."""
-        return {'nemotron': 'Nemotron'}.get(self._model_engine(job.diarization_model, 'pyannote'), 'PyAnnote')
+    def _diarization_engine(self, job):
+        ref = job.diarization_model
+        if ref.backend_id == LOCAL_DIARIZATION_BACKEND:
+            return 'pyannote'
+        if ref.backend_id == LOCAL_NEMOTRON_BACKEND:
+            return 'nemotron'
+        return self.inference_backend.get_model(ref).engine
 
-    def _say_if_all_channels_used(self, job, diarization) -> None:
-        """Nemotron has eight speaker channels and folds any further voice into
-        them, without knowing it; with all eight in use, say so."""
-        if (self._model_engine(job.diarization_model, 'pyannote') == 'nemotron'
+    def _warn_diarization_limit(self, job, diarization):
+        if (self._diarization_engine(job) == 'nemotron'
                 and len({segment.label for segment in diarization}) >= 8):
             self.logn(t('nemotron_all_speakers'), 'highlight')
 
+    def _update_diarization_progress(self, step: str, percent: float, job):
+        if step == 'diarization':
+            self.logr(f'{step}: {int(percent)}%')
+            self.set_progress(2, percent, _job_speaker_setting(job))
+
     def _run_diarize_subprocess(self, tmp_audio_file: str, job):
-        """Run the diarization plugin (Pyannote, Nemotron, a server) through the
-        UI-independent backend."""
+        """Run the selected diarization backend."""
+        engine = self._diarization_engine(job)
+        name = {'nemotron': 'Nemotron', 'pyannote': 'PyAnnote'}.get(engine, engine)
+        cpu_retry = (job.nemotron_cpu_fallback if engine == 'nemotron'
+                     else job.pyannote_cpu_fallback)
         request = DiarizationRequest(
             audio_path=tmp_audio_file,
             model=job.diarization_model,
-            num_speakers=job.num_speakers,
+            num_speakers=None if engine == 'nemotron' else job.num_speakers,
         )
-        name = self._diarization_name(job)
 
         def log_message(level: str, message: str) -> None:
-            self.logn(f'{name}: ' + message, where='both' if level == 'info' else 'file')
-
-        def update_progress(step: str, percent: int) -> None:
-            self.logr(f'{step}: {percent}%')
-            if step == 'segmentation':
-                self.set_progress(2, percent * 0.3, _job_speaker_setting(job))
-            elif step == 'embeddings':
-                self.set_progress(2, 30 + (percent * 0.7), _job_speaker_setting(job))
-            elif step == 'diarization':  # a worker without steps reports the whole
-                self.set_progress(2, percent, _job_speaker_setting(job))
+            self.logn(f'{name}: {message}', where='both' if level == 'info' else 'file')
 
         try:
             return self.inference_backend.diarize(
                 request,
                 on_log=log_message,
-                on_progress=update_progress,
+                on_progress=lambda step, percent: self._update_diarization_progress(step, percent, job),
                 is_cancelled=lambda: self.cancel,
-                **({'device_override': 'cpu'} if job.pyannote_cpu_fallback else {}),
+                **({'device_override': 'cpu'} if cpu_retry else {}),
             )
         except (InferenceWorkerError, WorkerError) as error:
             if getattr(error, 'user_message_id', None):
@@ -4687,7 +4490,7 @@ def run_cli_mode(args):
         # Create job from CLI arguments
         job = create_job_from_cli_args(args)
         job.diarization_model = select_diarization_model(
-            app.inference_backend, job.transcription_model, job.num_speakers
+            app.inference_backend, job.transcription_model
         )
         
         # Validate files

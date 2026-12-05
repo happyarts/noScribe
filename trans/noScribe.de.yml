@@ -58,6 +58,8 @@ de:
   server_manager_url: 'Server-URL:'
   server_manager_api_key: 'API-Key:'
   server_manager_enabled: 'Aktiviert'
+  server_manager_compression: 'Audioübertragung beschleunigen'
+  server_manager_compression_unavailable: 'Dieser Server unterstützt keinen Opus-Upload. noScribe verwendet FLAC.'
   server_manager_disabled_suffix: ' (deaktiviert)'
   server_manager_delete: 'Löschen'
   server_manager_close: 'Schließen'
@@ -115,9 +117,10 @@ de:
   audio_conversion_finished: 'Umwandlung fertig.'
   audio_conversion_skipped_invalid_packets: '%{count} fehlerhafte Audiopakete wurden übersprungen.'
   start_identifying_speakers: 'Sprecher:innen identifizieren...'
+  loading_nemotron: "Nemotron laden"
+  nemotron_cuda_retry: "Nemotron ist auf CUDA fehlgeschlagen. Neuer Versuch auf der CPU."
+  nemotron_all_speakers: "Nemotron verwendet alle acht Sprecherkan?le. Weitere Stimmen k?nnen zusammengefasst oder ?bersehen werden."
   loading_pyannote: 'Pyannote laden'
-  loading_nemotron: 'Nemotron laden'
-  nemotron_all_speakers: "Alle 8 Sprecherkanäle von Nemotron sind belegt: Sprechen mehr Personen, wurden einige anderen zugeordnet."
   streaming_audio: 'Audio wird zum Server gestreamt...'
   start_canceling: 'Abbrechen läuft...'
   start_transcription: 'Transkription...'
@@ -126,9 +129,6 @@ de:
   pyannote_cuda_retry: |-
     PyAnnote CUDA-Fehler erkannt. Erneuter Versuch auf der CPU. Dieser erneute Versuch gilt nur für den aktuellen Auftrag.
     Um dauerhaft die CPU zu verwenden und diesen CUDA-Fehler zu vermeiden, setzen Sie force_pyannote_cpu: true in config.yml.
-  nemotron_cuda_retry: |-
-    Nemotron CUDA-Fehler erkannt. Erneuter Versuch auf der CPU. Dieser erneute Versuch gilt nur für den aktuellen Auftrag.
-    Um dauerhaft die CPU zu verwenden und diesen CUDA-Fehler zu vermeiden, setzen Sie force_nemotron_cpu: true in config.yml.
   whisper_cuda_retry: |-
     Whisper CUDA-Fehler erkannt. Erneuter Versuch auf der CPU. Dieser erneute Versuch gilt nur für den aktuellen Auftrag.
     Um dauerhaft die CPU zu verwenden und diesen CUDA-Fehler zu vermeiden, setzen Sie force_whisper_cpu: true in config.yml.
@@ -140,10 +140,6 @@ de:
   server_queue_wait: 'Warten auf Serverplatz (Position %{position})'
   language_en_only: 'Achtung: Das für die Transkription gewählte KI-Modell unterstützt ausschließlich Englisch.'
   transcription_finished: 'Transkription beendet.'
-  voice_check_start: 'Sprecher:innen anhand der Stimme prüfen...'
-  voice_check_done: '%{count} Passage(n) neu zugeordnet.'
-  voice_check_skipped: 'Die Stimmprüfung konnte nicht abgeschlossen werden; die Sprecher:innen bleiben wie von der Diarisierung zugeordnet.'
-  voice_check_canceled: 'Stimmprüfung abgebrochen. Das Transkript ist vollständig, die Sprecher:innen bleiben wie von der Diarisierung zugeordnet.'
   transcription_saved: 'Gespeichert unter: %{file}'
   trancription_time: 'Dauer: %{duration} Minuten'
   queue_complete: '=== Warteschlangenverarbeitung abgeschlossen ==='
@@ -161,6 +157,7 @@ de:
   err_invalid_time_string: 'Das ist keine korrekte Zeitangabe: "%{time}"'
   err_options: 'Fehler in den Optionen'
   err_remote_backend_connection: 'Verbindung zum Remote-Backend „%{name}“ nicht möglich.'
+  err_remote_backend_job: 'Die Verarbeitung auf dem Remote-Backend „%{name}“ ist fehlgeschlagen.'
   err_remote_backend_refresh: 'Die konfigurierten Remote-Backends konnten nicht aktualisiert werden.'
   err_unsupported_output_format: 'Fehler: Ausgabeformat "%{file_type}" wird nicht unterstützt.'
   err_no_audio_file: 'Fehler: Bitte eine Audiodatei wählen.'

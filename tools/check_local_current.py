@@ -34,42 +34,9 @@ NOISE = re.compile(r"^[\s)\](}#*=/-]*$")
 # gibt, deshalb kann eine Branch-Zeile hier zu Recht anders lauten. Jede
 # Ausnahme braucht eine Begründung, sonst verdeckt sie echte Drift.
 INTENTIONAL = {
-    # feature/voice-verified-speakers fuegt voice_check an; lokal steht ctc_align
-    # (Voxtral) mit in derselben Zeile, und der Voxtral-Branch ohne voice_check.
-    '_SUBMODULES = ("main", "audio", "exception", "transcription", "utils", "voice_check")':
-        "lokal um ctc_align erweitert",
-    '_SUBMODULES = ("main", "audio", "ctc_align", "exception", "transcription", "utils")':
-        "lokal zusaetzlich mit voice_check",
-    # Jeder Branch traegt seinen Worker in WORKER_MODULES ein; lokal stehen alle.
-    '"noScribe.voxtral_mp_worker"]':
-        "lokal folgt nemotron_mp_worker in derselben Zeile",
     # Der Voxtral-Branch traegt die lokalen .gitignore-Eintraege nicht.
     '# with tools/quantize_voxtral.py).':
         "lokal geht der Kommentar mit Audiotest/ und venv/ weiter",
-    # Das Test-Harness der Stimmpruefung: lokal laeuft Silero neben dem Worker
-    # (fix/silero-beside-worker), das Harness reicht deshalb vad_future.
-    "'speech_chunks': [], 'traceback': traceback, 'get_config': lambda key, default=None: default,":
-        "lokal mit vad_future statt speech_chunks",
-    # Seit dem Umbau auf die Plugins (2026-10-30): was der Voxtral- und der
-    # Nemotron-Branch je fuer ihr eigenes Plugin sagen, sagt main fuer beide.
-    '# The engine behind the speakers, for the header and the log':
-        "lokal: die Engines hinter Sprecher:innen und Text",
-    '# ("loading_nemotron").':
-        "lokal mit loading_voxtral in derselben Zeile",
-    '# The engine behind the text, for the log ("loading_voxtral").':
-        "lokal: die Engines hinter Sprecher:innen und Text",
-    '"""The engine a model runs on (\'whisper\', \'pyannote\', \'nemotron\')."""':
-        "lokal mit allen vier Engines",
-    '"""The engine a model runs on (\'whisper\', \'voxtral\')."""':
-        "lokal mit allen vier Engines",
-    "nemotron_defaults stand in for absent fields of Nemotron's settings file, as":
-        "lokal ein Docstring fuer beide *_defaults",
-    "voxtral_defaults stand in for absent fields of Voxtral's settings file, as":
-        "lokal ein Docstring fuer beide *_defaults",
-    "the desktop's older config.yml entries do for Whisper and Pyannote above.\"\"\"":
-        "lokal geht der Docstring mit dem Korrekturen-Verzeichnis weiter",
-    '└── local_voxtral/':
-        "lokal folgt local_nemotron im Verzeichnisbaum der Plugin-README",
     # Lokal gelten die aelteren voxtral_*-Schluessel in config.yml weiter
     # (fork-only, tests/test_fork_migrations.py); VOXTRAL.md sagt es.
     'instead — that is the knob the automatic length is computed against. Raising':
@@ -86,9 +53,11 @@ def sh(*args):
 
 def branches():
     out = sh("git", "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin")
-    # origin/main ist die Integrationslinie, kein PR-Branch.
+    # origin/main ist die Integrationslinie, kein PR-Branch; archive/* sind
+    # bewusst abgelegte Staende, die main nicht mehr traegt.
     return [b for b in out.split()
-            if b not in ("origin", "origin/main", "origin/HEAD")]
+            if b not in ("origin", "origin/main", "origin/HEAD")
+            and not b.startswith("origin/archive/")]
 
 
 def stacked_into(branch, others):

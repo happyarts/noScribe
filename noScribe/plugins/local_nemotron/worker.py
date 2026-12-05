@@ -1,52 +1,11 @@
-"""Speaker diarization with NVIDIA's Nemotron 3 Diarization, in a child process.
+"""Offline Nemotron diarization and frame activity in the worker protocol."""
 
-An alternative to pyannote_mp_worker, run by the local-nemotron plugin
-(noScribe/plugins/local_nemotron); main.select_diarization_model picks one.
-It answers with the same result message -- turns as
-{"start": ms, "end": ms, "label": "SPEAKER_nn"} -- and instead of centroids it
-returns the model's own speaker probabilities (one row per FRAME_S, one column
-per speaker, float16), which is what the voice check compares against
-(noScribe.voice_check.Probabilities). They travel as data, base64 of the
-float16 rows, so a server can hand them to the desktop: about 7.7 MB per hour.
-
-Measured against pyannote (issue #360): on 15 of the 16 AMI test meetings (not
-in Nemotron's training data; VoxConverse and AMI train/dev are) 11.6 % of words
-end up under the wrong speaker against 15.7 %, at about a seventh of the time;
-on 40 German CallHome calls 6.8 % of speech time against 11.8 % (CallHome Part 1
-is in the training data, whether these calls are is not known); a 4.8 h video
-call runs through its speaker cache in 50 s.
-
-What it cannot do: more than eight speakers (it folds the others into them;
-main.py says so when all eight are in use), and a fixed number of speakers. It needs transformers with
-`nemotron3_diarization`, 5.18 or newer, and librosa, with which transformers
-builds the processor's mel filters.
-
-Messages:
-  {"type":"log","level":"info|warn|error|debug","msg":str}
-  {"type":"progress","step":"diarization","pct":int}
-  {"type":"state","device":str|None,"stage":str}
-  {"type":"result","ok":True,"segments":[{"start":ms,"end":ms,"label":str}],
-   "extensions":{"local-nemotron":{"probabilities":
-       {"float16_base64":str,"shape":[rows,columns],"columns":[label],"frame_s":float}}}}
-  Failed results include the structured fields from worker_errors.error_result.
-
-Stdlib-only at import time, like the other workers: the heavy imports happen in
-the entrypoint.
-"""
 import os
-import sys
-import threading
 
-from .worker_errors import WorkerState
-
-if sys.version_info >= (3, 12):
-    import importlib.resources as impres
-else:
-    import importlib_resources as impres
-
-# The Hugging Face repository, used when no copy ships in models/.
-MODEL_REPO = "nvidia/Nemotron-3-Diarization"
-MODEL_DIR = "nemotron-diarization"  # under models/
+from ...worker_errors import WorkerState
+from ..diarization_audio import load_waveform, select_device
+from ..diarization_progress import DiarizationProgress
+from .assets import model_path
 
 # The model's output frame: transformers upsamples its 80 ms encoder frames to
 # the 10 ms of the spectrogram.
@@ -56,101 +15,13 @@ FRAME_S = 0.01
 # the plugin's backend ID.
 EXTENSION_KEY = "local-nemotron"
 
-# A worker without steps of its own reports its whole run under this name.
-PROGRESS_STEP = "diarization"
-
-# The model takes the whole recording in one call that reports nothing, 90 s
-# for 36 minutes of audio on a CPU and longer for longer recordings. A server
-# streams the worker's events to its client, and a reverse proxy cuts a stream
-# that stays silent past its idle timeout (nginx: 60 s), so the last progress
-# is sent again at this interval while the worker runs.
-KEEPALIVE_S = 15
-# The share of the progress bar the features take; the model has the rest.
 FEATURES_PCT = 20
+FORWARD_PCT = 95  # Leave a final step for extracting and encoding the result.
 
-
-class Progress:
-    """Progress messages under PROGRESS_STEP: sent when they change and, as a
-    keep-alive, repeated every KEEPALIVE_S while the block runs."""
-
-    def __init__(self, q):
-        self.q, self.pct, self.stop = q, 0, threading.Event()
-        self.thread = threading.Thread(target=self._repeat, daemon=True)
-
-    def __call__(self, pct):
-        pct = int(pct)
-        if pct != self.pct:
-            self.pct = pct
-            self._send()
-
-    def _send(self):
-        try:
-            self.q.put({"type": "progress", "step": PROGRESS_STEP, "pct": self.pct})
-        except Exception:
-            pass
-
-    def _repeat(self):
-        while not self.stop.wait(KEEPALIVE_S):
-            self._send()
-
-    def __enter__(self):
-        self._send()
-        self.thread.start()
-        return self
-
-    def __exit__(self, *exc):
-        self.stop.set()
-        self.thread.join()
-        return False
 
 # A speaker counts as talking where the model's probability exceeds this: the
 # model card's and transformers' default, and what the measurement used.
 THRESHOLD = 0.5
-
-
-def model_source():
-    """The shipped copy under models/ if there is one, else the Hub repository."""
-    try:
-        path = impres.files("models") / MODEL_DIR
-        if (path / "config.json").is_file():
-            return str(path)
-    except Exception:
-        pass
-    return MODEL_REPO
-
-
-def weights_on_disk():
-    """Whether the model is shipped under models/ or already whole in the Hugging Face
-    cache: the worker then loads it without asking the Hub."""
-    if model_source() != MODEL_REPO:
-        return True
-    try:
-        from huggingface_hub import try_to_load_from_cache
-        return all(isinstance(try_to_load_from_cache(MODEL_REPO, name), str)
-                   for name in ("config.json", "processor_config.json", "model.safetensors"))
-    except Exception:
-        return False
-
-
-def installed():
-    """Whether the installed transformers knows the model and librosa is there for
-    its processor (transformers builds the mel filters with it). Found without
-    importing transformers: the GUI process asks this and never loads it."""
-    try:
-        import importlib.util
-        spec = importlib.util.find_spec("transformers")
-        if spec is None or not spec.origin:
-            return False
-        if not os.path.isdir(os.path.join(os.path.dirname(spec.origin), "models", "nemotron3_diarization")):
-            return False
-        return importlib.util.find_spec("librosa") is not None
-    except Exception:
-        return False
-
-
-def available():
-    """installed(), and the weights are on disk, so running it starts no download."""
-    return installed() and weights_on_disk()
 
 
 def encode_probabilities(probabilities, columns):
@@ -244,8 +115,6 @@ def nemotron_proc_entrypoint(args: dict, q):
         # imported. Keep noScribe processing local, even if the parent
         # environment enables telemetry for other apps.
         os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
-        # First: pyannote_mp_worker sets the OpenMP variables torch has to find at import.
-        from .pyannote_mp_worker import select_device
         try:
             from transformers.models import nemotron3_diarization  # noqa: F401
         except ImportError:
@@ -260,17 +129,18 @@ def nemotron_proc_entrypoint(args: dict, q):
         device = select_device(args.get("device", ""))
 
         state.update('model_loading', device=device)
-        source = model_source()
-        # Weights on disk load without asking the Hub, so a job stays offline
-        # and a new upload of the model cannot change results unannounced.
-        offline = weights_on_disk()
-        plog("debug", f"Loading Nemotron diarization from {source} on {device}")
-        with Progress(q) as progress:
-            speaker_dicts, probabilities = _diarize(source, offline, audio_file, device, state, progress)
+        source = model_path()
+        plog("info", f"Using {device}")
+        with DiarizationProgress(q) as progress:
+            speaker_dicts, probabilities = _diarize(source, audio_file, device, state, progress)
+            result = {
+                "type": "result", "ok": True, "segments": turns(speaker_dicts),
+                "extensions": {EXTENSION_KEY: {"probabilities": encode_probabilities(
+                    probabilities, [label(k) for k in range(probabilities.shape[1])],
+                )}},
+            }
             progress(100)
-        q.put({"type": "result", "ok": True, "segments": turns(speaker_dicts),
-               "extensions": {EXTENSION_KEY: {"probabilities": encode_probabilities(
-                   probabilities, [label(k) for k in range(probabilities.shape[1])])}}})
+        q.put(result)
     except Exception as e:
         try:
             q.put(state.failure(e))
@@ -278,15 +148,39 @@ def nemotron_proc_entrypoint(args: dict, q):
             pass
 
 
-def _diarize(source, offline, audio_file, device, state, progress):
-    """The turns and the per-frame speaker probabilities of a recording, the
-    features reported as the first FEATURES_PCT of the progress."""
+def _predict_logits(model, inputs, progress):
+    """Report blocks from the model's existing offline forward pass."""
+    classifier = getattr(model, "classifier", None)
+    chunk_length = getattr(model.config, "chunk_length", 0)
+    subsampling = getattr(getattr(model.config, "audio_config", None), "subsampling_factor", 0)
+    total_frames = inputs["input_features"].shape[1]
+    if classifier is None or not (chunk_length and subsampling and total_frames):
+        return model(**inputs).logits
+
+    frames_per_chunk = chunk_length * subsampling
+    processed_frames = 0
+
+    def report_chunk(_module, _args, _output):
+        # The offline forward calls the classifier once per block. Context and
+        # cached frames are extra inputs, so use the configured block length.
+        nonlocal processed_frames
+        processed_frames = min(total_frames, processed_frames + frames_per_chunk)
+        progress(FEATURES_PCT + (FORWARD_PCT - FEATURES_PCT) * processed_frames // total_frames)
+
+    hook = classifier.register_forward_hook(report_chunk)
+    try:
+        return model(**inputs).logits
+    finally:
+        hook.remove()
+
+
+def _diarize(source, audio_file, device, state, progress):
+    """Return speaker intervals and per-frame speaker probabilities."""
     import numpy as np
     import torch
     from transformers import AutoModelForAudioFrameClassification, AutoProcessor
-    from .pyannote_mp_worker import load_waveform
 
-    processor = AutoProcessor.from_pretrained(source, local_files_only=offline)
+    processor = AutoProcessor.from_pretrained(source, local_files_only=True)
     state.update('audio_loading')
     waveform, sample_rate = load_waveform(audio_file)
     audio = waveform[0].numpy()  # ToWav writes mono; a view, not a copy
@@ -300,13 +194,13 @@ def _diarize(source, offline, audio_file, device, state, progress):
     progress(FEATURES_PCT)
     # Loaded after the features, so it is not held through their peak.
     model = AutoModelForAudioFrameClassification.from_pretrained(
-        source, local_files_only=offline).to(device).eval()
+        source, local_files_only=True).to(device).eval()
     inputs = inputs.to(device, dtype=model.dtype)
     # Offline mode: the whole recording in one call, cut into chunks with a
     # speaker cache inside the model, so there is no length limit.
     state.update('diarization')
     with torch.inference_mode():
-        logits = model(**inputs).logits
+        logits = _predict_logits(model, inputs, progress)
     mask = inputs.attention_mask
     del inputs  # the whole recording's features, on the device
     speaker_dicts = processor.extract_speaker_dict(logits, mask, threshold=THRESHOLD)[0]

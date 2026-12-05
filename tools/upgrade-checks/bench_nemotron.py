@@ -45,8 +45,8 @@ def wav16k():
 def run(label):
     import numpy as np
     import torch
-    from noScribe.nemotron_mp_worker import (EXTENSION_KEY, decode_probabilities,
-                                             nemotron_proc_entrypoint)
+    from noScribe.plugins.local_nemotron.worker import (EXTENSION_KEY, decode_probabilities,
+                                                         nemotron_proc_entrypoint)
     OUT.mkdir(exist_ok=True)
     src = wav16k()
     for dev in ("cpu", "mps"):

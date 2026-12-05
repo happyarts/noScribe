@@ -182,7 +182,7 @@ def bench_pyannote(results):
     # imports its siblings relatively, so loading the file alone fails.
     import importlib
     import queue
-    pyw = importlib.import_module("noScribe.pyannote_mp_worker")
+    pyw = importlib.import_module("noScribe.plugins.local_pyannote.worker")
     q = queue.Queue()
     t0 = time.monotonic()
     pyw.pyannote_proc_entrypoint({"audio_path": str(AUDIO / "bench_4min.wav")}, q)
