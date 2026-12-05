@@ -227,9 +227,10 @@ skips `archive/*`.
 - He asked for a check against our data. `benchmarks-local/nemotron/vc_kai.py` replays his
   sentence assignment on the voice-check pool: words under the wrong speaker 2.62 → 2.50 %
   (Whisper), where the voice check on Nemotron's probabilities gives 1.57 %
-  (`benchmarks-local/nemotron/README.md`). He reports that the check lost the overlap marks;
-  the pool's scoring ignores those, so an answer should measure them too. A draft reply is
-  `benchmarks-local/nemotron/kai-comment-391.md` -- not sent; answers go out only after
+  (`benchmarks-local/nemotron/README.md`). He reports that the check lost the overlap marks:
+  `vc_overlap.py` finds it kept ~60 % of them, while #391's own flag keeps ~10 %, almost all of the
+  loss from `MIN_INTERJECTION_FIT` (0 is better on both pool halves). The draft reply is the German
+  mail `benchmarks-local/nemotron/kai-reply-391-mail.md` -- not sent; answers go out only after
   agreeing them with the user.
 - Our streaming-tail fix huggingface/transformers#49213 is still open; Kai's worker keeps the
   offline call for the recording's end.
