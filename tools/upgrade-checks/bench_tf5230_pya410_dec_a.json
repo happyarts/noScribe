@@ -1,0 +1,51 @@
+{
+ "label": "tf5230_pya410_dec_a",
+ "sysinfo": {
+  "sw_vers": "27.2.1 (26B131)",
+  "uname": "macOS-27.2.1-arm64-arm-64bit",
+  "python": "3.12.10",
+  "mlx": "0.32.4",
+  "mlx_lm": "0.32.2",
+  "mlx_voxtral": "0.0.6",
+  "torch": "2.13.0",
+  "torchaudio": "2.11.0",
+  "transformers": "5.23.0",
+  "pyannote.audio": "4.1.0",
+  "numpy": "2.2.6"
+ },
+ "mlx_gemm_bf16": {
+  "tflops": 1.55,
+  "sec": 1.769
+ },
+ "mlx_quantized_matmul": {
+  "ms_per_iter": 2.438
+ },
+ "torch_mps_gemm": {
+  "tflops": 2.26
+ },
+ "forced_align_cpu": {
+  "sec": 4.174,
+  "paths_digest": "a70f3c508befdd8c",
+  "score_sum": -63949.88
+ },
+ "voxtral_e2e": {
+  "load_sec": 6.6,
+  "transcribe_sec": 66.0,
+  "realtime_x": 0.91,
+  "words": 167,
+  "text_sha": "d21f430b54bfa7b2",
+  "mlx_peak_gb": 6.49
+ },
+ "aligner": {
+  "load_sec": 20.0,
+  "align_sec": 4.3,
+  "n_words": 167,
+  "stamps_digest": "ff4b4b2462e1f36c"
+ },
+ "pyannote": {
+  "sec": 276.9,
+  "n_segments": 242,
+  "n_speakers": 4,
+  "bounds_digest": "a22143a8c73f2f30"
+ }
+}
