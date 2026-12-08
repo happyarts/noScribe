@@ -52,7 +52,7 @@ pre-commit and commit-msg hooks). A push to `origin` uploads no LFS object (`git
 --dry-run`): the fork already has the weights.
 
 CI (`.github/workflows/pytest.yml`) runs the suite on Linux against
-`environments/requirements_linux.txt` on Python 3.11 and 3.13, so anything added must import
+`environments/requirements_linux.txt` on Python 3.12 and 3.13, so anything added must import
 without the macOS-only Voxtral stack — the Voxtral tests use `pytest.importorskip`.
 `.github/workflows/pyinstaller.yml` builds the frozen app on every push and pull request.
 
@@ -235,8 +235,10 @@ skips `archive/*`.
   agreeing them with the user.
 - Our streaming-tail fix huggingface/transformers#49213 is still open; Kai's worker keeps the
   offline call for the recording's end.
-- `fix/speechbrain-guard-test` (on `origin`, merged into `main`, no PR yet) fixes the two
-  tests his `main` fails in CI, which every open PR inherits.
+- The two SpeechBrain tests his `main` failed in CI he fixed himself (11abc8e, 2026-12-08); the
+  merge took his version, so `fix/speechbrain-guard-test` (on `origin`, no PR) is obsolete.
+- **Python 3.12 is the floor** since upstream 841b397 (2026-12-08, on the user's proposal):
+  `requires-python`, CI and the dropped `importlib-resources` backport lines.
 
 **Open**, each cut from `upstream-main`, carrying none of the others, and each with its PR
 text in `benchmarks-local/`:
