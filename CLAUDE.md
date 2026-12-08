@@ -110,9 +110,7 @@ carry it: Nemotron's per-frame `probabilities` as base64 float16 under `local-ne
 (`plugins/local_nemotron/worker.encode_probabilities`, ~7.7 MB per audio hour).
 main.py adds `extensions["noscribe"]` (`needs_timing`, `speaker_names`) to local
 transcription requests; Voxtral reads it. The diarization reaches the transcription as
-`TranscriptionRequest.diarization`: Voxtral cuts loops at its turns, and Whisper's speech
-map (`whisper_mp_worker.speech_turns_from`, #361) would use pyannote's turns only -- which
-pyannote no longer sends, so it never switches on.
+`TranscriptionRequest.diarization`: Voxtral cuts loops at its turns; Whisper ignores it.
 Per-plugin settings live in `plugin-settings/<backend-id>.yml` in the user config dir;
 the older config.yml keys (`force_nemotron_cpu`, `voxtral_chunk_sec`,
 `voxtral_ram_reserve_gb`) still fill fields a plugin file leaves out.
@@ -237,6 +235,9 @@ skips `archive/*`.
   offline call for the recording's end.
 - The two SpeechBrain tests his `main` failed in CI he fixed himself (11abc8e, 2026-12-08); the
   merge took his version, so `fix/speechbrain-guard-test` (on `origin`, no PR) is obsolete.
+- **#361 closed** (2026-12-09): Whisper's speech map from the diarization switched on only
+  for a local pyannote diarization, which noScribe no longer runs. Removed from `main`; kept on
+  `archive/whisper-speech-map-from-diarization`, its text in `benchmarks-local/speech-map-pr.md`.
 - **Python 3.12 is the floor** since upstream 841b397 (2026-12-08, on the user's proposal):
   `requires-python`, CI and the dropped `importlib-resources` backport lines.
 
@@ -244,16 +245,13 @@ skips `archive/*`.
 text in `benchmarks-local/`:
 
 - **#352, Voxtral** — `feature/voxtral-engine`, text in `voxtral-pr-description.md`.
-- **#361** — `fix/whisper-speech-map-from-diarization`, text in `speech-map-pr.md`. Moot
-  since #391: it switches on only for a local pyannote diarization, which upstream no longer
-  runs. Not merged with #391; whether to close it is the user's call.
 - **#362** — `fix/silero-beside-worker`, text in `silero-pr.md`.
 
 ### The Voxtral pull request
 
 Voxtral goes upstream as **one** feature PR, deliberately not split: five commits (engine,
-integration, tests, tools, docs); keep that shape when rebuilding. It overlaps with #361 and
-#362 textually in `noScribe/main.py`; whichever merges first, the rest follow. Upstream's
+integration, tests, tools, docs); keep that shape when rebuilding. It overlaps with #362
+textually in `noScribe/main.py`; whichever merges first, the other follows. Upstream's
 sentence assignment splits a segment only when its words join to its text
 (`WordSpans.from_segment`), so the worker sends Voxtral's words with Whisper's leading space
 (`voxtral_mp_worker.protocol_segment`; vc_kai.py: wrong-speaker words 4.33 → 2.88 %). That commit
