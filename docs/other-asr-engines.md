@@ -1,6 +1,6 @@
 # Other ASR engines, measured against Voxtral
 
-Is anything else better for German interview audio yet? Eight engines have been
+Is anything else better for German interview audio yet? Nine engines have been
 measured against the shipped `voxtral-mini-8bit` build, and none has replaced
 it. This file is the record, so the same candidate is not re-evaluated from
 scratch every time it trends. Which *Voxtral* build to ship is a different
@@ -44,9 +44,11 @@ measured on MPS are indicative only — the same clip has measured 2.04x cold an
 | **voxtral-mini-8bit** | **4.27 %** | **3.39 %** | 10 | 8 | 0 | 6.8–7.2x | 10.87 |
 | transcribe.cpp Q8_0, `--language de` | 4.98 % | 3.83 % | 10 | 10 | 1 | 7.11x | — |
 | transcribe.cpp Q8_0, auto | 5.45 % | 3.83 % | 11 | 10 | 2 | 7.10x | — |
+| cohere-transcribe-2.0, clean | 6.87 % | 1.97 % | 20 | 2 | 7 | 13.0x | 12.38 |
+| cohere-transcribe-2.0-nano, clean | 7.82 % | 3.34 % | 22 | 2 | 9 | **31.8x** | 12.06 |
 | whisper-fast | 8.06 % | 3.34 % | 22 | 4 | 8 | 2.43x | 10.62 |
 | crisperwhisper-2.0-large, verbatim | 9.95 % | 4.13 % | 27 | 3 | 12 | ≈0.5–0.7× Voxtral | 13.15 |
-| cohere-transcribe | 10.43 % | 3.69 % | 25 | 4 | 15 | **16.58x** | 11.74 |
+| cohere-transcribe (03-2026) | 10.43 % | 3.69 % | 25 | 4 | 15 | 16.58x | 11.74 |
 | crisperwhisper-2.0-large, intended | 10.66 % | 6.00 % | 22 | 18 | 5 | ≈0.55× Voxtral | 12.06 |
 | qwen3-asr-1.7b, 60 s chunks | 10.90 % | 4.33 % | 29 | 5 | 12 | — | 8.73 |
 | qwen3-asr-1.7b, one pass | 11.14 % | 4.08 % | 31 | 4 | 12 | — | 0 |
@@ -62,8 +64,10 @@ measured on MPS are indicative only — the same clip has measured 2.04x cold an
 |---|---:|---:|---:|---:|---:|---:|
 | **voxtral-mini-8bit** | **1.98 %** | **1.09 %** | 12 | 4 | 1 | 7.97x |
 | transcribe.cpp Q8_0, `--language de` | 2.10 % | 1.33 % | 12 | 5 | 1 | 8.25x |
+| cohere-transcribe-2.0, clean | 7.10 % | 4.20 % | 23 | 17 | 21 | 20.6x |
 | parakeet-tdt-0.6b-v3, beam 5 | 8.50 % | 5.18 % | 34 | 15 | 24 | 10.30x |
-| cohere-transcribe | 9.20 % | 6.12 % | — | — | — | **27.93x** |
+| cohere-transcribe-2.0-nano, clean | 8.73 % | 4.94 % | 29 | 16 | 30 | **49.7x** |
+| cohere-transcribe (03-2026) | 9.20 % | 6.12 % | — | — | — | 27.93x |
 | crisperwhisper-2.0-large, intended | 10.36 % | 6.89 % | 31 | 45 | 13 | ≈0.55× Voxtral |
 | parakeet-tdt-0.6b-v3, greedy | 10.59 % | 6.81 % | 36 | 14 | 41 | 41.75x |
 | crisperwhisper-2.0-large, verbatim | 10.83 % | 6.42 % | 38 | 10 | 45 | ≈0.65× Voxtral |
@@ -76,9 +80,11 @@ measured on MPS are indicative only — the same clip has measured 2.04x cold an
 
 | Engine | WER | CER | Speed |
 |---|---:|---:|---:|
-| **qwen3-asr-1.7b** | **3.96 %** | **1.23 %** | — |
+| **cohere-transcribe-2.0, clean** | **2.95 %** | **0.97 %** | — |
+| cohere-transcribe-2.0-nano, clean | 3.88 % | 1.48 % | 29.2x |
+| qwen3-asr-1.7b | 3.96 % | 1.23 % | — |
 | whisper-precise | 4.05 % | 1.40 % | 4.11x |
-| cohere-transcribe | 4.55 % | 1.85 % | 13.51x |
+| cohere-transcribe (03-2026) | 4.55 % | 1.85 % | 13.51x |
 | voxtral-mini-8bit | 4.81 % | 1.44 % | 7.64x |
 | parakeet-tdt-0.6b-v3, greedy | 4.81 % | 2.15 % | **44.45x** |
 | crisperwhisper-2.0-large, intended | 5.40 % | 3.75 % | — |
@@ -301,7 +307,82 @@ Three limitations from its own model card, all of which matter for an engine:
 Not adopted. But it is the first challenger where the gap is about a specific
 weakness rather than the whole model, and its ecosystem is the broadest of
 anything here — transformers, vLLM, mlx-audio, ONNX, GGUF, a Rust port and a
-WebGPU demo. Worth re-measuring when Cohere ships a successor.
+WebGPU demo. Worth re-measuring when Cohere ships a successor -- done, next
+section.
+
+## Cohere Transcribe 2.0 — level with Voxtral on the hard passage, not on the video call
+
+`CohereLabs/cohere-transcribe-2.0` (2B) and `-2.0-nano` (450M), released
+2026-12, Apache-2.0, not gated. Measured 2026-12-09 under transformers 5.27.0
+(`cohere_asr_v2`), bf16 on MPS, language `de`, transcript mode `clean` unless
+said otherwise; script `docs/scripts/engines/cohere2_asr_wer.py`. Measured
+because a proposal upstream (kaixxx/noScribe issue 393) wants it as a local
+engine, with French numbers against Whisper only.
+
+**Against its predecessor it is better everywhere:** hard passage 10.43 →
+6.87 % WER and 3.69 → 1.97 % CER; second reference 9.20 → 7.10 % and 6.12 →
+4.20 %; FLEURS 4.55 → 2.95 %. Nano, a quarter of the size, still beats the
+predecessor on every yardstick.
+
+**On the hard passage the 2B model hears at least as well as Voxtral.** Its
+character error is 1.97 % against Voxtral's 3.39 % -- far beyond the ~0.15
+points of run-to-run noise, though inside the ±1.8 to ±2.5 CER points a
+passage this size can resolve, so level, not better. The word error stays higher (6.87 against 4.27 %), and the
+diff says why: of its 29 word errors about a dozen are spelling, not hearing --
+a product name spelled the English way (three times), compounds split
+into two words (three times, two errors each), `Oil` for `Öl`, a plural `-s`,
+colloquial `hör` for `höre`. Counted as words that is a gap; counted as what
+was heard, it is not.
+
+**On the video call the gap stays large:** 7.10 % against 1.98 %, character
+error 4.20 against 1.09. The reference flatters Voxtral by construction (it is
+Voxtral's draft, corrected), and part of the gap is that: many of the 21
+insertions are backchannels and short interjections (`mhm`, `so`, `das ist
+also`, `sagt okay komm`) that Voxtral leaves out and the corrected draft
+therefore never had. Whether they are spoken can only be decided by ear. The
+rest are real mishearings -- `konvertiert` dropped, `lässt dann` → `lästern`,
+`denke ich` → `ding`, `meine Nachbarin` lost, `Diuretikum` → `Diuron`. One
+"error" is the reference's own: it spells `Beckenentlagengeburten`, the model
+the correct `Beckenendlagengeburten`.
+
+**The three limitations of the predecessor are gone:**
+
+* **Silence.** 30 s of digital silence, noise at −60 and at −40 dBFS: empty
+  output from both sizes, with and without a language. The header the
+  predecessor invented (`Input transcript corrected:`) does not appear in any
+  transcript either.
+* **Language detection.** `language=None` gives the same transcript on the hard
+  passage and costs 0.23 points on the video call (2B; Nano identical on both).
+* **Word timestamps.** A CTC head on the encoder plus a word-boundary head
+  time every word: 420 of 420 and 858 of 858, none unaligned, none out of
+  order, none of zero length, all inside the audio (longest word 3.1 s). This
+  checks that the times are sane, not that they are right -- there is no
+  word-timed reference here. `align_word_timestamps` needs torchaudio's
+  `forced_align`; the 2.11 in the venv has it.
+
+**`verbatim` costs on these references, as it should:** they carry no fillers,
+so verbatim adds insertions -- +0.24 and +2.33 points (2B), +0.24 and +1.75
+(Nano). Comma density 12.4 (2B) and 12.1 (Nano), against Voxtral's 10.87.
+
+**Speed is not settled.** 13--21x realtime for the 2B on the references and
+30--50x for Nano, but the same 2B measured 6.4--7.7x on the `auto` runs straight
+after and 1.1x on FLEURS's short clips -- the MPS variance this file warns
+about, larger than usual. Not quoted for FLEURS.
+
+Not adopted: the video call is still a factor of three and a half behind, and
+on Apple Silicon Voxtral is there. But this is the first challenger whose
+character error on the hard passage is below Voxtral's by more than run-to-run
+noise, it brings what Voxtral lacks off Apple Silicon (CUDA and CPU, its own
+timestamps), and it is ahead of Whisper where both were measured: on the hard
+passage the 2B scores 6.87 % / 1.97 % against whisper-fast's 8.06 % / 3.34 %,
+Nano is level with it (7.82 %), and on FLEURS both beat whisper-precise. As a
+replacement for Whisper where Voxtral cannot run, it is the strongest candidate
+measured here -- on German; the video call has no Whisper row to compare with.
+
+*Practical note:* transformers 5.27 loads models with hub kernels on by default
+and refuses to load at all without the `kernels` package, a new dependency of
+that release. The script installs 5.27 with `--no-deps` in front of the venv and
+passes `use_kernels=False`.
 
 *Practical note:* the repo is gated (click-through) and its Xet transfer fails
 with `Unable to parse string as hex hash value`. `HF_HUB_DISABLE_XET=1` in front
@@ -476,6 +557,17 @@ python docs/scripts/engines/cohere_asr_wer.py ref \
     Audiotest2/referenz/hart_780-900_REFERENZ.txt \
     Audiotest2/referenz/hart_780-900.wav plain
 python docs/scripts/engines/cohere_asr_wer.py fleurs 100
+
+# Cohere Transcribe 2.0 (not gated; needs transformers 5.27, which the venv does
+# not pin -- put it in front instead of upgrading). arm = mode[@size][@language]
+pip install --no-deps --target /tmp/tf527 transformers==5.27.0
+PYTHONPATH=/tmp/tf527 python docs/scripts/engines/cohere2_asr_wer.py ref \
+    Audiotest2/referenz/hart_780-900_REFERENZ.txt \
+    Audiotest2/referenz/hart_780-900.wav clean@2b
+PYTHONPATH=/tmp/tf527 python docs/scripts/engines/cohere2_asr_wer.py times \
+    Audiotest2/referenz/hart_780-900.wav clean@nano
+PYTHONPATH=/tmp/tf527 python docs/scripts/engines/cohere2_asr_wer.py silence clean@2b@auto
+PYTHONPATH=/tmp/tf527 python docs/scripts/engines/cohere2_asr_wer.py fleurs 100 clean@nano
 
 # CrisperWhisper 2.0 (throwaway venv: crisperwhisper[transformers] brings its
 # own torch; under transformers 5.23.0 its generate() fails in

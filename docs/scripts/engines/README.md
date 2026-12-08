@@ -1,6 +1,6 @@
 # Scoring other people's ASR engines
 
-Seven throwaway-shaped scripts that turned out to be worth keeping, because the
+Eight throwaway-shaped scripts that turned out to be worth keeping, because the
 question "is there something better than Voxtral for German interviews yet?"
 keeps coming back and rebuilding the harness each time is the expensive part.
 
@@ -21,7 +21,7 @@ The audio is private and lives outside the repository.
 
 The results and what they mean are in
 [`../../other-asr-engines.md`](../../other-asr-engines.md). The short version,
-confirmed seven times over now: **FLEURS ranks
+confirmed eight times over now: **FLEURS ranks
 these models in an order that real German conversation does not.** Use these
 scripts to find candidates, never to decide.
 
@@ -34,6 +34,7 @@ scripts to find candidates, never to decide.
 | `qwen_asr_wer.py` | `Qwen/Qwen3-ASR-1.7B-hf` | nothing |
 | `vibevoice_wer.py` | `microsoft/VibeVoice-ASR-HF` | nothing |
 | `cohere_asr_wer.py` | `CohereLabs/cohere-transcribe-03-2026` | nothing (gated repo — accept on the model page first) |
+| `cohere2_asr_wer.py` | `CohereLabs/cohere-transcribe-2.0` and `-2.0-nano` | transformers 5.27, installed with `--no-deps` into a folder put in front of the venv by `PYTHONPATH` |
 | `crisperwhisper_wer.py` | `nyralabs/CrisperWhisper2.0_large` | `crisperwhisper[transformers]`, in a throwaway venv |
 | `transcribe_cpp_wer.py` | Voxtral Q8_0 GGUF via transcribe.cpp | the `transcribe` CLI, built from source |
 
@@ -60,9 +61,10 @@ The `arm` argument differs per engine, because the interesting knob does:
 Parakeet takes a beam width, Nemotron takes `language[@right_context]`, Qwen
 takes `de` / `auto` / `chunkN` / `vocab:…`, Cohere takes its decoder-prompt toggles (`plain`, `nopnc`, `itn`, `timestamp`,
 `diarize`) and has a `tokens` mode that reports which of them the tokenizer
-actually knows. CrisperWhisper takes `intended` / `verbatim`, optionally `@turbo` and the other sizes. VibeVoice needs no arm; it emits speaker, time and text anyway.
+actually knows; Cohere 2.0 takes `mode[@size][@language]` (`clean`/`verbatim`,
+`2b`/`nano`, `de`/`auto`) and adds `times` and `silence` modes. CrisperWhisper takes `intended` / `verbatim`, optionally `@turbo` and the other sizes. VibeVoice needs no arm; it emits speaker, time and text anyway.
 
-## Adding an eighth
+## Adding a ninth
 
 Copy the closest script and keep three things:
 
