@@ -247,6 +247,10 @@ text in `benchmarks-local/`:
 - **#352, Voxtral** — `feature/voxtral-engine`, text in `voxtral-pr-description.md`.
 - **#362** — `fix/silero-beside-worker`, text in `silero-pr.md`.
 
+**Prepared, not opened** (waiting for Kai's answer on #391 first): `fix/ci-cache-lfs-weights`
+caches the Git LFS store in `pyinstaller.yml`, so a run no longer downloads Nemotron's 397 MB
+of weights each time; on `origin` and merged into `main`, text in `ci-lfs-cache-pr.md`.
+
 ### The Voxtral pull request
 
 Voxtral goes upstream as **one** feature PR, deliberately not split: five commits (engine,
