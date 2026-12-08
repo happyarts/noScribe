@@ -257,7 +257,7 @@ integration, tests, tools, docs); keep that shape when rebuilding. It overlaps w
 sentence assignment splits a segment only when its words join to its text
 (`WordSpans.from_segment`), so the worker sends Voxtral's words with Whisper's leading space
 (`voxtral_mp_worker.protocol_segment`; vc_kai.py: wrong-speaker words 4.33 → 2.88 %). That commit
-(12ddeb1) is on the local branch, not yet pushed to the PR.
+(12ddeb1) is in the PR since 2026-12-08.
 `docs/scripts/` needs `git add -f` on the branch -- upstream's `.gitignore` has a `scripts/` entry.
 
 To refresh the branch after `main` moved: check the Voxtral-only files out of
