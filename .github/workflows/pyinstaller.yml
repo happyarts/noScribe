@@ -39,8 +39,25 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+
+      # Nemotron's weights (about 400 MB) come through Git LFS, and a runner
+      # starts empty, so `lfs: true` downloaded them again on every run. Cache
+      # the LFS store, keyed by the objects this commit points to: they are
+      # fetched only when they change.
+      - name: List LFS objects
+        run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-objects
+
+      - uses: actions/cache@v6
         with:
-          lfs: true
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-objects') }}
+
+      # checkout only sets up the LFS filters with `lfs: true`; without them
+      # `git lfs pull` fetches the objects but leaves the pointer files.
+      - name: Fetch LFS objects
+        run: |
+          git lfs install --local
+          git lfs pull
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
