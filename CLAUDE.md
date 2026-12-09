@@ -251,6 +251,13 @@ text in `benchmarks-local/`:
 caches the Git LFS store in `pyinstaller.yml`, so a run no longer downloads Nemotron's 397 MB
 of weights each time; on `origin` and merged into `main`, text in `ci-lfs-cache-pr.md`.
 
+**Parked** (decided 2026-12-09): `fix/decode-audio-without-faster-whisper` (local only, worktree
+`benchmarks-local/wt-pyav19`, text in `decode-audio-pr.md`) copies faster-whisper's `decode_audio`
+into `noScribe/audio/decode.py` and hands Whisper the array, so `av<19` could go. Not sent: PyAV 18
+is still maintained and the gain is small. Once faster-whisper releases 1.2.2 (with
+SYSTRAN/faster-whisper#1495), send a one-line PR instead (`av<19` out, `faster-whisper>=1.2.2`)
+and drop the branch; if no release comes by about February 2027, send this one.
+
 ### The Voxtral pull request
 
 Voxtral goes upstream as **one** feature PR, deliberately not split: five commits (engine,
