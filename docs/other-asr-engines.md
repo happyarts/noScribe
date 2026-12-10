@@ -628,7 +628,9 @@ still costs about 63 ms at 5 000 tokens of context, against 45 ms at 1 500.
 What remains is mostly prefill: 3 758 prompt tokens for 300 s take 19.5 s.
 The CPU path runs and writes the same kind of text; its speed was not
 measured. On CUDA nothing was measured, so whether the copy cost as much there
-is open. The patch has not been offered to CrispASR.
+is open. The fix went to CrispASR as pull request 647 (2026-12-10), there
+as the option `CRISPASR_VOXTRAL_VIEW_KV`, on by default for Metal and the CPU
+on Apple; the patch here is the earlier, unconditional form of it.
 
 **Silence: the model's fault, not the runtime's.** On 30 s of digital silence
 CrispASR's Voxtral writes a whole German sentence about a town's inhabitants.
