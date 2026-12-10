@@ -125,7 +125,8 @@ draft was written under. Not evidence that it hears better; see the CrispASR
 section.
 
 ¶ With a 14-line patch to CrispASR v0.8.58 that leaves the output
-byte-identical (see the CrispASR section). Released v0.8.58 runs the same
+byte-identical, merged upstream after that release (see the CrispASR
+section). Released v0.8.58 runs the same
 files at 0.38x and 0.17x.
 
 Read the three together and the pattern is the whole point: on FLEURS the field
@@ -626,11 +627,14 @@ had not finished in 90 minutes, now runs in one pass at 2.5x. It scores 26.53 %
 WER, between the MLX engine's 416-s (26.88) and 600-s passes (26.20). A step
 still costs about 63 ms at 5 000 tokens of context, against 45 ms at 1 500.
 What remains is mostly prefill: 3 758 prompt tokens for 300 s take 19.5 s.
-The CPU path runs and writes the same kind of text; its speed was not
-measured. On CUDA nothing was measured, so whether the copy cost as much there
-is open. The fix went to CrispASR as pull request 647 (2026-12-10), there
-as the option `CRISPASR_VOXTRAL_VIEW_KV`, on by default for Metal and the CPU
-on Apple; the patch here is the earlier, unconditional form of it.
+On the CPU (8 threads) a step drops from 116 to 64 ms over 60 s of audio,
+output byte-identical too. On CUDA nothing was measured, so whether the copy
+cost as much there is open. CrispASR merged the fix as pull request 647
+(2026-12-10, `8f36237`), as the option `CRISPASR_VOXTRAL_VIEW_KV`: on by
+default for Metal and the CPU on Apple, opt-in on CUDA, Vulkan and x86. The
+first release with it is the one after v0.8.58; the patch here is the
+earlier, unconditional form, needed only to reproduce these numbers on
+v0.8.58.
 
 **Silence: the model's fault, not the runtime's.** On 30 s of digital silence
 CrispASR's Voxtral writes a whole German sentence about a town's inhabitants.
@@ -891,8 +895,8 @@ python docs/scripts/engines/crispasr_wer.py ref <crispasr> <cohere-transcribe-2-
     Audiotest2/referenz/hart_780-900_REFERENZ.txt \
     Audiotest2/referenz/hart_780-900.wav [--mode verbatim] [--cpu]
 python docs/scripts/engines/crispasr_wer.py fleurs <crispasr> <gguf> 100
-# Voxtral at MLX speed: git apply docs/scripts/engines/crispasr-voxtral-fa-kv-view.patch
-# in the CrispASR checkout before building
+# Voxtral at MLX speed: any CrispASR after v0.8.58 (8f36237), or on v0.8.58
+# git apply docs/scripts/engines/crispasr-voxtral-fa-kv-view.patch before building
 # AMI Mix-Headset meeting from benchmarks-local/ami (or AMI_DIR); cohere in verbatim
 python docs/scripts/engines/crispasr_wer.py ami <crispasr> <gguf> ES2004a
 # the same scoring for words another engine wrote ([{"word","start"}, ...])
