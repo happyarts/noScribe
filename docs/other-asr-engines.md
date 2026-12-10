@@ -27,9 +27,10 @@ measured on MPS are indicative only — the same clip has measured 2.04x cold an
 4.45x warm in one session.
 
 > **A note on the second reference.** It was produced by hand-correcting this
-> engine's own draft, so scores on it flatter Voxtral by construction. The
-> figure below (1.98 % / 1.09 %) is the honest one, re-scored 2026-08-22 under
-> mlx-voxtral 0.0.6. An earlier **0.81 % / 0.64 %** circulated and should not
+> engine's own draft, so scores on it flatter Voxtral by construction. Under
+> the max floor 1.98 % / 1.09 % was the honest figure, re-scored 2026-08-22
+> under mlx-voxtral 0.0.6; today's engine scores 2.68 % / 1.68 % (see † below
+> the tables). An earlier **0.81 % / 0.64 %** circulated and should not
 > be quoted: it was the residual distance to the very draft the reference was
 > corrected from — two substitutions on 859 words of conversational audio was
 > implausibly good, and that was the tell. Comparisons keep their direction
@@ -41,12 +42,16 @@ measured on MPS are indicative only — the same clip has measured 2.04x cold an
 
 | Engine | WER | CER | Sub | Del | Ins | Speed | Commas/100w |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **voxtral-mini-8bit** | **4.27 %** | **3.39 %** | 10 | 8 | 0 | 6.8–7.2x | 10.87 |
-| transcribe.cpp Q8_0, `--language de` | 4.98 % | 3.83 % | 10 | 10 | 1 | 7.11x | — |
+| transcribe.cpp Q8_0, `--language de` | **4.98 %** | 3.83 % | 10 | 10 | 1 | 7.11x | — |
+| CrispASR Voxtral Q8_0 | **4.98 %** | 3.83 % | 10 | 10 | 1 | 0.38x ‡ | — |
+| **voxtral-mini-8bit** † | 5.45 % | 3.29 % | 13 | 8 | 2 | 7.0–7.2x | 10.87 |
 | transcribe.cpp Q8_0, auto | 5.45 % | 3.83 % | 11 | 10 | 2 | 7.10x | — |
-| cohere-transcribe-2.0, clean | 6.87 % | 1.97 % | 20 | 2 | 7 | 13.0x | 12.38 |
-| cohere-transcribe-2.0-nano, clean | 7.82 % | 3.34 % | 22 | 2 | 9 | **31.8x** | 12.06 |
+| cohere-transcribe-2.0, clean | 6.87 % | **1.97 %** | 20 | 2 | 7 | 13.0x | 12.38 |
+| CrispASR cohere-2.0 Q5_K, clean | 6.87 % | **1.97 %** | 20 | 2 | 7 | 23.2x ‡ | 12.38 |
+| CrispASR cohere-2.0-nano Q8_0, clean | 7.35 % | 3.15 % | 21 | 2 | 8 | **53.6x** ‡ | 12.09 |
+| cohere-transcribe-2.0-nano, clean | 7.82 % | 3.34 % | 22 | 2 | 9 | 31.8x | 12.06 |
 | whisper-fast | 8.06 % | 3.34 % | 22 | 4 | 8 | 2.43x | 10.62 |
+| whisper large-v3-turbo, int8 CPU (2026-12-10) | 8.29 % | 3.20 % | 23 | 4 | 8 | 2.31x ‡ | — |
 | crisperwhisper-2.0-large, verbatim | 9.95 % | 4.13 % | 27 | 3 | 12 | ≈0.5–0.7× Voxtral | 13.15 |
 | cohere-transcribe (03-2026) | 10.43 % | 3.69 % | 25 | 4 | 15 | 16.58x | 11.74 |
 | crisperwhisper-2.0-large, intended | 10.66 % | 6.00 % | 22 | 18 | 5 | ≈0.55× Voxtral | 12.06 |
@@ -62,11 +67,15 @@ measured on MPS are indicative only — the same clip has measured 2.04x cold an
 
 | Engine | WER | CER | Sub | Del | Ins | Speed |
 |---|---:|---:|---:|---:|---:|---:|
-| **voxtral-mini-8bit** | **1.98 %** | **1.09 %** | 12 | 4 | 1 | 7.97x |
+| CrispASR Voxtral Q8_0 § | **1.28 %** | **0.81 %** | 7 | 3 | 1 | 0.17x ‡ |
 | transcribe.cpp Q8_0, `--language de` | 2.10 % | 1.33 % | 12 | 5 | 1 | 8.25x |
+| **voxtral-mini-8bit** † | 2.68 % | 1.68 % | 11 | 9 | 3 | 7.97x |
+| whisper large-v3-turbo, int8 CPU (2026-12-10) | 5.82 % | 3.50 % | 22 | 14 | 14 | 2.28x ‡ |
+| CrispASR cohere-2.0 Q5_K, clean | 6.52 % | 4.00 % | 21 | 17 | 18 | 26.8x ‡ |
 | cohere-transcribe-2.0, clean | 7.10 % | 4.20 % | 23 | 17 | 21 | 20.6x |
 | parakeet-tdt-0.6b-v3, beam 5 | 8.50 % | 5.18 % | 34 | 15 | 24 | 10.30x |
-| cohere-transcribe-2.0-nano, clean | 8.73 % | 4.94 % | 29 | 16 | 30 | **49.7x** |
+| cohere-transcribe-2.0-nano, clean | 8.73 % | 4.94 % | 29 | 16 | 30 | 49.7x |
+| CrispASR cohere-2.0-nano Q8_0, clean | 8.73 % | 4.94 % | 29 | 16 | 30 | **52.1x** ‡ |
 | cohere-transcribe (03-2026) | 9.20 % | 6.12 % | — | — | — | 27.93x |
 | crisperwhisper-2.0-large, intended | 10.36 % | 6.89 % | 31 | 45 | 13 | ≈0.55× Voxtral |
 | parakeet-tdt-0.6b-v3, greedy | 10.59 % | 6.81 % | 36 | 14 | 41 | 41.75x |
@@ -80,17 +89,40 @@ measured on MPS are indicative only — the same clip has measured 2.04x cold an
 
 | Engine | WER | CER | Speed |
 |---|---:|---:|---:|
-| **cohere-transcribe-2.0, clean** | **2.95 %** | **0.97 %** | — |
+| CrispASR cohere-2.0 Q5_K, clean | **2.87 %** | 1.04 % | — |
+| **cohere-transcribe-2.0, clean** | 2.95 % | **0.97 %** | — |
+| CrispASR cohere-2.0 Q8_0, clean | 2.99 % | 1.08 % | — |
+| CrispASR cohere-2.0-nano Q8_0, clean | 3.84 % | 1.47 % | — |
 | cohere-transcribe-2.0-nano, clean | 3.88 % | 1.48 % | 29.2x |
 | qwen3-asr-1.7b | 3.96 % | 1.23 % | — |
 | whisper-precise | 4.05 % | 1.40 % | 4.11x |
 | cohere-transcribe (03-2026) | 4.55 % | 1.85 % | 13.51x |
-| voxtral-mini-8bit | 4.81 % | 1.44 % | 7.64x |
+| voxtral-mini-8bit † | 4.89 % | 1.50 % | 7.64x |
 | parakeet-tdt-0.6b-v3, greedy | 4.81 % | 2.15 % | **44.45x** |
 | crisperwhisper-2.0-large, intended | 5.40 % | 3.75 % | — |
 | crisperwhisper-2.0-large, verbatim | 5.40 % | 4.87 % | — |
 | vibevoice-asr | 8.26 % | 5.84 % | — |
 | nemotron-3.5-asr, `de-DE` | 11.00 % | 5.80 % | 7.95x |
+
+† The shipped engine as it is today: log-Mel floor from a percentile
+(`voxtral-mel-clamp-floor.md`), re-run 2026-12-10 and reproduced to the
+second decimal. Until 2026-08-23 the floor came from the maximum, and the
+engine scored 4.27 % / 3.39 %, 1.98 % / 1.09 % and 4.81 % / 1.44 % on these
+three yardsticks; the older comparisons further down (transcribe.cpp, the
+first Cohere) were made against those figures. The percentile moves single
+passages by a few words either way and helps on recordings with a loud
+transient; why it was adopted is in that write-up.
+
+‡ Measured 2026-12-10 on an M4 with 16 GB, warm, load included; everything
+unmarked on an M1 Max. MLX Voxtral runs about three times slower on the M4
+(2.4x against 7–8x), so compare ‡ speeds with each other only.
+
+§ Flattered twice over: the reference is a corrected Voxtral draft, and
+that draft was made by mlx-voxtral 0.0.5, which took the log-Mel floor from
+the maximum of each 30-s block -- exactly what CrispASR does
+(`GlobalClipMax` per 30-s window). CrispASR reproduces the conditions the
+draft was written under. Not evidence that it hears better; see the CrispASR
+section.
 
 Read the three together and the pattern is the whole point: on FLEURS the field
 is separated by tenths of a point and Voxtral is mid-table; on real conversation
@@ -325,17 +357,17 @@ engine, with French numbers against Whisper only.
 predecessor on every yardstick.
 
 **On the hard passage the 2B model hears at least as well as Voxtral.** Its
-character error is 1.97 % against Voxtral's 3.39 % -- far beyond the ~0.15
+character error is 1.97 % against Voxtral's 3.29 % -- far beyond the ~0.15
 points of run-to-run noise, though inside the ±1.8 to ±2.5 CER points a
-passage this size can resolve, so level, not better. The word error stays higher (6.87 against 4.27 %), and the
+passage this size can resolve, so level, not better. The word error stays higher (6.87 against 5.45 %), and the
 diff says why: of its 29 word errors about a dozen are spelling, not hearing --
 a product name spelled the English way (three times), compounds split
 into two words (three times, two errors each), `Oil` for `Öl`, a plural `-s`,
 colloquial `hör` for `höre`. Counted as words that is a gap; counted as what
 was heard, it is not.
 
-**On the video call the gap stays large:** 7.10 % against 1.98 %, character
-error 4.20 against 1.09. The reference flatters Voxtral by construction (it is
+**On the video call the gap stays large:** 7.10 % against 2.68 %, character
+error 4.20 against 1.68. The reference flatters Voxtral by construction (it is
 Voxtral's draft, corrected), and part of the gap is that: many of the 21
 insertions are backchannels and short interjections (`mhm`, `so`, `das ist
 also`, `sagt okay komm`) that Voxtral leaves out and the corrected draft
@@ -369,7 +401,7 @@ so verbatim adds insertions -- +0.24 and +2.33 points (2B), +0.24 and +1.75
 after and 1.1x on FLEURS's short clips -- the MPS variance this file warns
 about, larger than usual. Not quoted for FLEURS.
 
-Not adopted: the video call is still a factor of three and a half behind, and
+Not adopted: the video call is still a factor of two and a half behind, and
 on Apple Silicon Voxtral is there. But this is the first challenger whose
 character error on the hard passage is below Voxtral's by more than run-to-run
 noise, it brings what Voxtral lacks off Apple Silicon (CUDA and CPU, its own
@@ -377,7 +409,9 @@ timestamps), and it is ahead of Whisper where both were measured: on the hard
 passage the 2B scores 6.87 % / 1.97 % against whisper-fast's 8.06 % / 3.34 %,
 Nano is level with it (7.82 %), and on FLEURS both beat whisper-precise. As a
 replacement for Whisper where Voxtral cannot run, it is the strongest candidate
-measured here -- on German; the video call has no Whisper row to compare with.
+measured here -- on German. (The video call had no Whisper row when this was
+written; the CrispASR section below adds Whisper on four passages, where the
+picture is less one-sided.)
 
 *Practical note:* transformers 5.27 loads models with hub kernels on by default
 and refuses to load at all without the `kernels` package, a new dependency of
@@ -387,6 +421,227 @@ passes `use_kernels=False`.
 *Practical note:* the repo is gated (click-through) and its Xet transfer fails
 with `Unable to parse string as hex hash value`. `HF_HUB_DISABLE_XET=1` in front
 of the download falls back to plain HTTP and works.
+
+## CrispASR — Cohere 2.0 as good as in transformers, Voxtral too slow
+
+[CrispASR](https://github.com/CrispStrobe/CrispASR) is a C++/GGML runtime
+(MIT) that began as a fork of whisper.cpp and now carries 150 backends, 71 of
+them speech synthesis. It runs on its own fork of ggml, with Metal, CUDA,
+Vulkan and CPU backends. The project dates from March 2026. One maintainer
+wrote about 6 100 of its commits, and the next contributor 47 (GitHub,
+2026-12-10). Python wheels on PyPI bundle the native library; the CUDA and
+Vulkan wheels come from the project's own index. Upstream
+proposes it as the one backend for every platform, carrying Cohere 2.0, so it
+was measured for both models that matter here: Cohere 2.0, and Voxtral, the
+only route to it off Apple Silicon besides transcribe.cpp.
+
+Setup: v0.8.58, built from source (Release, Metal). The GGUFs come from the
+`cstr/` repos on the Hub, the conversions CrispASR's maintainer publishes.
+Everything ran on an **M4 with 16 GB**, where this fork's MLX Voxtral cuts long
+audio into 416-s passes; on a 32 GB M1 Max it uses 600-s passes. Script:
+`docs/scripts/engines/crispasr_wer.py`.
+
+### Cohere 2.0 through CrispASR is Cohere 2.0
+
+| Build | hard WER / CER | video call WER / CER | FLEURS WER | Speed (hard / call) | Peak |
+|---|---:|---:|---:|---:|---:|
+| 2B, transformers bf16 (MPS) | 6.87 / 1.97 | 7.10 / 4.20 | 2.95 | — | — |
+| 2B Q8_0 | 6.87 / 1.97 | 6.87 / 4.07 | 2.99 | 23x / 28x | 2.8–3.0 GB |
+| 2B Q5_K | 6.87 / 1.97 | 6.52 / 4.00 | 2.87 | 23x / 27x | 2.0–2.3 GB |
+| 2B Q4_K | 7.11 / 2.06 | 6.40 / 4.00 | — | 25x / 28x | 1.7–2.0 GB |
+| Nano, transformers bf16 (MPS) | 7.82 / 3.34 | 8.73 / 4.94 | 3.88 | — | — |
+| Nano F16 | 7.58 / 3.20 | 8.73 / 4.94 | — | 59x / 78x | 1.3–1.5 GB |
+| Nano Q8_0 | 7.35 / 3.15 | 8.73 / 4.94 | 3.84 | 54x / 52x | 0.9–1.1 GB |
+| Nano Q5_K | 7.82 / 3.20 | 8.61 / 4.84 | — | 43x / 61x | 0.7–0.9 GB |
+| Nano Q4_K | 8.06 / 3.29 | 8.61 / 5.03 | — | 38x / 64x | 0.65–0.9 GB |
+| 2B Q5_K, **CPU only** (8 threads) | 6.87 / 1.97 | 6.87 / 4.20 | — | 5.0x / 4.0x | 2.3–3.2 GB |
+| Nano Q8_0, **CPU only** | 7.35 / 3.15 | 8.73 / 4.94 | — | 10x / 28x | 1.1–1.2 GB |
+
+Every quantisation down to 4 bit is within a few words of transformers. The
+differences run both ways, and Nano's video call is identical to the word at
+Q8_0 and F16. So the conversion is faithful, and **Q5_K is the build to use**:
+no loss at 2 GB. On the CPU alone the 2B model still runs at four to five times
+realtime and Nano at ten, both at the same accuracy (on an M4's performance
+cores; a laptop x86 CPU will be slower). The speeds include model load.
+
+`verbatim` mode costs what it cost in transformers, for the same reason: the
+references carry no fillers. Hard passage 7.11 / 2.11 (2B), 7.82 / 3.49
+(Nano); video call 9.66 / 6.27 and 10.48 / 6.39.
+
+### Four German passages, with Whisper
+
+The two references above plus two podcast passages of 360 s each (A and B in
+`voxtral-quantisation.md`, re-run here; their references carry speaker labels,
+which are stripped before scoring). All rows are from this machine and the
+same day. Whisper is large-v3-turbo, the model behind both of noScribe's
+Whisper settings, run as int8 on the CPU with beam 5 and no VAD filter (`fast`
+and `precise` agree to the word on three passages; on podcast A `fast`
+hallucinated, see below).
+
+| Engine | hard (422 w) | video call (859 w) | podcast A (1103 w) | podcast B (1047 w) | mean WER / CER |
+|---|---:|---:|---:|---:|---:|
+| voxtral-mini-8bit (MLX) | 5.45 / 3.29 | 2.68 / 1.68 | 2.81 / 1.66 | 3.53 / 1.95 | **3.62 / 2.15** |
+| CrispASR cohere-2.0 Q5_K | 6.87 / 1.97 | 6.52 / 4.00 | 5.08 / 2.05 | 6.59 / 3.86 | 6.27 / 2.97 |
+| whisper large-v3-turbo | 8.29 / 3.20 | 5.82 / 3.50 | 5.98 / 2.64 | 6.78 / 3.21 | 6.72 / 3.14 |
+| CrispASR cohere-2.0-nano Q8_0 | 7.35 / 3.15 | 8.73 / 4.94 | 5.35 / 2.58 | 6.40 / 3.62 | 6.96 / 3.57 |
+
+**Cohere 2B and Whisper are level on German conversation.** Cohere is ahead
+on three passages and behind on the video call. The means differ by half a
+point of word error and 0.2 points of character error, less than a passage
+this size resolves. Nano is level with both. **Voxtral is ahead of all three by
+a factor of almost two** on the other three passages, and ahead by word error
+on the hard one. That needs its caveat: the video call is a corrected Voxtral draft, and how the
+drafts of the two podcast passages were made is not recorded. On the hard
+passage, whose reference is not known to favour anyone, the gap is smallest,
+and by character error Cohere 2B is ahead there.
+
+Whisper `fast` on podcast A shows why Whisper needs its guards. Halfway
+through it repeats "das ist ja cool" four times and then writes a line of
+Cyrillic, Chinese and Hebrew. That is 95 insertions, 12.69 % word error
+against 5.98 % for `precise` on the same audio. noScribe runs Whisper with a VAD
+filter, which this measurement left off.
+
+### English meetings: AMI, word-timed
+
+The German references leave three questions open: whether a reference drafted
+by Voxtral flatters it, whether the fillers Cohere writes in `verbatim` are
+real, and whether the word times are right. AMI answers all three. Four
+Mix-Headset meetings (17–39 minutes, 2 801 to 7 962 words) come with an
+annotation of every word and its start time, made by hand and independent of
+any engine. Scored against all speakers' words in time order. "No fillers"
+strikes the hesitations (`um`, `uh`, `mm`, …) from both sides, so an engine
+that leaves them out by design is not charged for it.
+
+| Meeting | Engine | WER | no fillers | fillers found | start error median | ≤100 ms |
+|---|---|---:|---:|---:|---:|---:|
+| ES2004a | Cohere 2B Q5_K, verbatim | **20.92** | **18.76** | 50 / 141 | **10 ms** | **95.9 %** |
+| | Cohere Nano Q8_0, verbatim | 21.21 | 19.06 | 55 / 141 | 10 ms | 95.2 % |
+| | Voxtral MLX, 416-s passes (M4) | 26.88 | 23.23 | 4 / 141 | 61 ms | 80.5 % |
+| | Voxtral MLX, 600-s passes (M1 Max, 2026-09) | 26.20 | 22.56 | 5 / 141 | 65 ms | 72.8 % |
+| | Whisper large-v3-turbo, disfluencies on (M1 Max, 2026-09) | 29.81 | 26.62 | 12 / 141 | 40 ms | 76.5 % |
+| EN2002a | Cohere 2B Q5_K, verbatim | **29.82** | **28.69** | 93 / 258 | **10 ms** | **93.9 %** |
+| | Cohere Nano Q8_0, verbatim | 30.06 | 29.05 | 102 / 258 | 10 ms | 94.0 % |
+| | Voxtral MLX, 416-s passes (M4) | 36.99 | 35.22 | 15 / 258 | 57 ms | 80.0 % |
+| | Voxtral MLX, 600-s passes (M1 Max, 2026-09) | 36.27 | 34.49 | 18 / 258 | 69 ms | 64.1 % |
+| | Whisper large-v3-turbo, disfluencies on | 36.44 | 35.05 | 45 / 258 | 40 ms | 74.9 % |
+| ES2004b | Cohere 2B Q5_K, verbatim | 18.03 | 16.51 | 176 / 344 | **10 ms** | 96.8 % |
+| | Cohere Nano Q8_0, verbatim | **17.77** | **16.26** | 178 / 344 | 10 ms | **97.0 %** |
+| | Voxtral MLX, 416-s passes (M4) | 23.21 | 19.63 | 8 / 344 | 57 ms | 84.6 % |
+| | Voxtral MLX, 600-s passes (M1 Max, 2026-09) | 23.03 | 19.44 | 6 / 344 | 55 ms | 80.3 % |
+| | Whisper large-v3-turbo, disfluencies on | 24.30 | 21.57 | 65 / 344 | 45 ms | 76.0 % |
+| IS1009b | Cohere 2B Q5_K, verbatim | **18.85** | **16.36** | 215 / 429 | **10 ms** | **96.8 %** |
+| | Cohere Nano Q8_0, verbatim | 19.01 | 16.59 | 217 / 429 | 10 ms | 96.5 % |
+| | Voxtral MLX, 416-s passes (M4) | 25.45 | 20.30 | 3 / 429 | 58 ms | 83.0 % |
+| | Voxtral MLX, 600-s passes (M1 Max, 2026-09) | 25.11 | 19.96 | 7 / 429 | 60 ms | 81.3 % |
+| | Whisper large-v3-turbo, disfluencies on | 22.89 | 19.49 | 143 / 429 | 50 ms | 73.5 % |
+
+On ES2004b and IS1009b the first M4 run of the MLX engine stopped with a Metal
+GPU timeout (`kIOGPUCommandBufferCallbackErrorTimeout`). Xcode and a simulator
+were open beside it, and 13 of 14 GB of swap were in use. Rerun on a quiet
+machine, both finished. That says nothing against the engine, only that a
+16 GB Mac under that load is too tight for it. Cohere at 2–2.5 GB ran through the same hours untouched.
+
+On English meetings **Cohere wins every column, on every meeting.** It is
+ahead with the fillers struck as well, by 3–6 points against Voxtral and
+Whisper alike. It finds 35–50 % of the annotated hesitations and writes few
+that are not there (54 written for 50 found on ES2004a, 271 for 215 on
+IS1009b). Voxtral finds 1–7 %; that is by design, since it transcribes
+clean. Half of Cohere's word starts are
+within 10 ms of the annotation and 94–97 % within 100 ms. Voxtral's forced
+alignment manages 80–85 % today (64–81 % in September), Whisper's 73–77 %. The deletions dominate every
+engine's errors (overlapping speech in a single mix), which is why the absolute
+figures are high.
+
+So Voxtral's lead is German conversation, not speech recognition in general:
+on English meetings it is behind Cohere, and roughly level with Whisper: ahead
+on two meetings, level on one, behind on one.
+
+**Pass length and machine do not move the result.** Voxtral at 600-s passes on
+the M1 Max (September) and at 416-s passes on the M4 (today) differ by 0.2 to
+0.7 points on all four meetings. Part of that is the engine's changes since
+September, which also made its timing better.
+
+### Voxtral through CrispASR: the recognition holds, the speed does not
+
+| | hard WER / CER | video call WER / CER | Speed (M4) | Peak |
+|---|---:|---:|---:|---:|
+| voxtral-mini-8bit, MLX (this fork) | 5.45 / 3.29 | 2.68 / 1.68 | 2.4x / 2.2x | 7.0–7.9 GB |
+| CrispASR Voxtral Q8_0 | 4.98 / 3.83 | 1.28 / 0.81 § | 0.38x / 0.17x | 5.2 GB |
+| CrispASR Voxtral Q4_K | 8.29 / 7.42 | — | 0.31x | 2.8 GB |
+
+**The recognition holds.** On the hard passage CrispASR's Q8_0 writes exactly
+what transcribe.cpp's Q8_0 wrote: the same 10 substitutions, 10 deletions and
+1 insertion. That is the same model behind both, and level with the MLX
+engine. The video call's 1.28 % is § in the table above. The reference was
+corrected from a draft made under mlx-voxtral 0.0.5, which took the clamp
+floor from each 30-s block's own maximum. CrispASR does the same
+(`GlobalClipMax`, computed per 30-s window), so it reproduces the draft's
+conditions. `voxtral-mel-clamp-floor.md` §8 measured per-block against
+whole-file at ±0.24 points on FLEURS, so the per-block floor itself buys
+nothing. Q4_K loses badly, as 4-bit affine did under MLX (8.06 / 6.05): 18
+deletions against 10.
+
+**The speed does not.** The same Q8_0 model runs at 7x realtime in
+transcribe.cpp on an M1 Max, and the MLX engine runs at 2.4x on this M4.
+CrispASR ran at 0.38x on a 2-minute passage and 0.17x on a 5-minute one, with
+the GPU fully busy (Release build, Metal, flash attention on). A 17.5-minute
+AMI meeting in 300-s pieces did not finish in 90 minutes. The cost grows
+faster than the audio: 30 s take 18 s, 60 s take 54 s, 120 s take 315 s and
+300 s take 1765 s, with about 6 s of that being model load. Cutting 60 s into
+two 30-s pieces makes it slower (78 s), not faster. Flash attention off makes it
+slower too (71 s), and the CPU alone is no faster (29 s for 30 s). The cause
+was not traced; it sits in CrispASR's decoder, since the same GGUF runs at 7x
+in transcribe.cpp. It may not show on CUDA, which was not available here.
+
+**Silence: the model's fault, not the runtime's.** On 30 s of digital silence
+CrispASR's Voxtral writes a whole German sentence about a town's inhabitants.
+That looked like a runtime defect, so the same file went through this fork's
+MLX engine and through the bare model. Both write the identical sentence.
+Voxtral itself does it: 5 s and 30 s of digital silence, and white noise at
+−60 and −40 dBFS, all produce fluent invented text. That is a German sentence
+with `de` and a Spanish or English one without a language; at −60 dBFS it is
+a chatbot's refusal. Cohere 2.0 returns nothing on the same kinds of input:
+30 s of silence, noise at −60 and −40 dBFS (see its section). The fork's engine has no guard of its own against it. Whether
+noScribe's pipeline drops such text through the diarization (no speaker turn,
+no sentence) was not checked here; that question belongs to the engine, not to
+this comparison.
+
+Three gaps remain that matter to an engine for interviews, the same as in
+transcribe.cpp:
+
+* No loop defence on the decoder. Long audio is decoded in one context
+  (embeddings of all 30-s windows concatenated); the only limit is a token
+  budget of `max(512, 8 × seconds)`. The C API offers a frequency penalty, not
+  the logits hook our loop breaker needs.
+* Word times only through a separate CTC aligner (`-am auto`), not from
+  Voxtral itself.
+* Speed, as above.
+
+### What it would mean for noScribe
+
+* **Cohere 2.0 through CrispASR is a sound cross-platform engine.** It matches
+  transformers at Q5_K and runs at 23–28x on Metal and 4–5x on a CPU, at
+  2 GB. It times words to 10 ms and writes real fillers. It is level with
+  Whisper on German conversation and ahead of it on English meetings and
+  FLEURS. Measured on Apple Silicon only; CUDA and x86 CPUs were not available
+  here.
+* **It does not replace Voxtral where Voxtral runs.** On German conversation
+  Voxtral keeps a lead of almost a factor of two over Cohere, with the
+  provenance caveat above. CrispASR's Voxtral is no way to bring that lead to
+  other platforms today: it is slower than realtime on Apple Silicon, has no
+  loop defence, and was not measured on CUDA. On Apple Silicon the MLX engine
+  stays.
+* **Whisper is still needed for languages.** Cohere 2.0 and Voxtral together
+  cover 15 of the 57 languages noScribe offers; the other 42 have only Whisper.
+  On the measured languages Whisper has no quality advantage left, but it
+  still has the coverage. CrispASR keeps whisper.cpp's Whisper path, which would put all
+  three models in one runtime; that was not measured.
+* **Dependency risk.** One maintainer, a nine-month-old project, its own ggml
+  fork, and its own wheel index for CUDA and Vulkan. The models are
+  conversions from the maintainer's own Hub account. Then there is a surface of 150 backends, half of them
+  speech synthesis, which noScribe would carry without using. Each of these is
+  manageable, but together they decide whether to build on CrispASR or to take
+  the C API of one model at a time.
 
 ## CrisperWhisper 2.0 — the fillers are real, the recognition is not
 
@@ -583,6 +838,23 @@ python docs/scripts/engines/transcribe_cpp_wer.py \
     <transcribe-cli> <Voxtral-Mini-3B-2507-Q8_0.gguf> \
     Audiotest2/referenz/hart_780-900_REFERENZ.txt \
     Audiotest2/referenz/hart_780-900.wav --lang de
+
+# CrispASR (build it: git clone --recurse-submodules, then cmake -B build
+# -DCMAKE_BUILD_TYPE=Release && cmake --build build -j; Metal is on by default
+# on macOS). GGUFs from the Hub: cstr/cohere-transcribe-2.0-GGUF,
+# cstr/cohere-transcribe-2.0-nano-GGUF, cstr/voxtral-mini-3b-2507-GGUF
+python docs/scripts/engines/crispasr_wer.py ref <crispasr> <cohere-transcribe-2-q5_k.gguf> \
+    Audiotest2/referenz/hart_780-900_REFERENZ.txt \
+    Audiotest2/referenz/hart_780-900.wav [--mode verbatim] [--cpu]
+python docs/scripts/engines/crispasr_wer.py fleurs <crispasr> <gguf> 100
+# AMI Mix-Headset meeting from benchmarks-local/ami (or AMI_DIR); cohere in verbatim
+python docs/scripts/engines/crispasr_wer.py ami <crispasr> <gguf> ES2004a
+# the same scoring for words another engine wrote ([{"word","start"}, ...])
+python docs/scripts/engines/crispasr_wer.py amiscore ES2004a words.json "label"
+# Whisper as noScribe ships it, with Voxtral on the same passage
+python docs/scripts/whisper_vs_voxtral.py \
+    Audiotest2/referenz/hart_780-900_REFERENZ.txt \
+    Audiotest2/referenz/hart_780-900.wav
 ```
 
 Start `venv/bin/python3`, not `python`.
