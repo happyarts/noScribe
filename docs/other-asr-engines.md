@@ -628,10 +628,12 @@ WER, between the MLX engine's 416-s (26.88) and 600-s passes (26.20). A step
 still costs about 63 ms at 5 000 tokens of context, against 45 ms at 1 500.
 What remains is mostly prefill: 3 758 prompt tokens for 300 s take 19.5 s.
 On the CPU (8 threads) a step drops from 116 to 64 ms over 60 s of audio,
-output byte-identical too. On CUDA nothing was measured, so whether the copy
-cost as much there is open. CrispASR merged the fix as pull request 647
-(2026-12-10, `8f36237`), as the option `CRISPASR_VOXTRAL_VIEW_KV`: on by
-default for Metal and the CPU on Apple, opt-in on CUDA, Vulkan and x86. The
+output byte-identical too. CrispASR merged the fix as pull request 647
+(2026-12-10, `8f36237`), as the option `CRISPASR_VOXTRAL_VIEW_KV`, and the
+maintainer measured CUDA the same day (`caab564`): on an NVIDIA L4, Q4_K, a
+121-s English clip went from 30.8 to 17.4 s (7x realtime), byte-identical. It
+is on by default for Metal, CUDA and the CPU on Apple, opt-in on Vulkan and
+x86 CPUs. The
 first release with it is the one after v0.8.58; the patch here is the
 earlier, unconditional form, needed only to reproduce these numbers on
 v0.8.58.
@@ -677,7 +679,8 @@ transcribe.cpp:
   platforms: with the patch above it is as fast as the MLX engine on Apple
   Silicon and recognises as well. What it lacks is what makes the MLX engine
   safe on long interviews: the loop defence, the silence guard, and word times
-  from the model itself. It was also not measured on CUDA. On Apple Silicon
+  from the model itself. On CUDA it runs at about 7x realtime (the maintainer's
+  L4 measurement), not measured here. On Apple Silicon
   the MLX engine stays for now.
 * **Whisper is still needed for languages.** Cohere 2.0 and Voxtral together
   cover 15 of the 57 languages noScribe offers; the other 42 have only Whisper.
