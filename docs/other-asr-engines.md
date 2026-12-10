@@ -601,10 +601,13 @@ Voxtral itself does it: 5 s and 30 s of digital silence, and white noise at
 −60 and −40 dBFS, all produce fluent invented text. That is a German sentence
 with `de` and a Spanish or English one without a language; at −60 dBFS it is
 a chatbot's refusal. Cohere 2.0 returns nothing on the same kinds of input:
-30 s of silence, noise at −60 and −40 dBFS (see its section). The fork's engine has no guard of its own against it. Whether
-noScribe's pipeline drops such text through the diarization (no speaker turn,
-no sentence) was not checked here; that question belongs to the engine, not to
-this comparison.
+30 s of silence, noise at −60 and −40 dBFS (see its section). The diarization
+does not catch it: main.py writes a sentence no speaker turn covers under the
+previous speaker, and whole noScribe jobs did end transcripts with invented
+text after a long silent or noisy stretch. The fork's engine now drops what the
+diarization and the level both call silence; the measurement is in the comment
+above `NO_SPEECH_PAD_SEC` in `noScribe/voxtral_engine.py`. CrispASR's Voxtral
+has no such guard.
 
 Three gaps remain that matter to an engine for interviews, the same as in
 transcribe.cpp:
