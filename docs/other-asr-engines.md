@@ -43,7 +43,7 @@ measured on MPS are indicative only — the same clip has measured 2.04x cold an
 | Engine | WER | CER | Sub | Del | Ins | Speed | Commas/100w |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | transcribe.cpp Q8_0, `--language de` | **4.98 %** | 3.83 % | 10 | 10 | 1 | 7.11x | — |
-| CrispASR Voxtral Q8_0 | **4.98 %** | 3.83 % | 10 | 10 | 1 | 0.38x ‡ | — |
+| CrispASR Voxtral Q8_0, patched ¶ | **4.98 %** | 3.83 % | 10 | 10 | 1 | 2.36x ‡ | — |
 | **voxtral-mini-8bit** † | 5.45 % | 3.29 % | 13 | 8 | 2 | 7.0–7.2x | 10.87 |
 | transcribe.cpp Q8_0, auto | 5.45 % | 3.83 % | 11 | 10 | 2 | 7.10x | — |
 | cohere-transcribe-2.0, clean | 6.87 % | **1.97 %** | 20 | 2 | 7 | 13.0x | 12.38 |
@@ -67,7 +67,7 @@ measured on MPS are indicative only — the same clip has measured 2.04x cold an
 
 | Engine | WER | CER | Sub | Del | Ins | Speed |
 |---|---:|---:|---:|---:|---:|---:|
-| CrispASR Voxtral Q8_0 § | **1.28 %** | **0.81 %** | 7 | 3 | 1 | 0.17x ‡ |
+| CrispASR Voxtral Q8_0, patched ¶ § | **1.28 %** | **0.81 %** | 7 | 3 | 1 | 2.56x ‡ |
 | transcribe.cpp Q8_0, `--language de` | 2.10 % | 1.33 % | 12 | 5 | 1 | 8.25x |
 | **voxtral-mini-8bit** † | 2.68 % | 1.68 % | 11 | 9 | 3 | 7.97x |
 | whisper large-v3-turbo, int8 CPU (2026-12-10) | 5.82 % | 3.50 % | 22 | 14 | 14 | 2.28x ‡ |
@@ -123,6 +123,10 @@ the maximum of each 30-s block -- exactly what CrispASR does
 (`GlobalClipMax` per 30-s window). CrispASR reproduces the conditions the
 draft was written under. Not evidence that it hears better; see the CrispASR
 section.
+
+¶ With a 14-line patch to CrispASR v0.8.58 that leaves the output
+byte-identical (see the CrispASR section). Released v0.8.58 runs the same
+files at 0.38x and 0.17x.
 
 Read the three together and the pattern is the whole point: on FLEURS the field
 is separated by tenths of a point and Voxtral is mid-table; on real conversation
@@ -422,7 +426,7 @@ passes `use_kernels=False`.
 with `Unable to parse string as hex hash value`. `HF_HUB_DISABLE_XET=1` in front
 of the download falls back to plain HTTP and works.
 
-## CrispASR — Cohere 2.0 as good as in transformers, Voxtral too slow
+## CrispASR — Cohere 2.0 as good as in transformers, Voxtral as fast as MLX once patched
 
 [CrispASR](https://github.com/CrispStrobe/CrispASR) is a C++/GGML runtime
 (MIT) that began as a fork of whisper.cpp and now carries 150 backends, 71 of
@@ -518,6 +522,7 @@ that leaves them out by design is not charged for it.
 | | Cohere Nano Q8_0, verbatim | 21.21 | 19.06 | 55 / 141 | 10 ms | 95.2 % |
 | | Voxtral MLX, 416-s passes (M4) | 26.88 | 23.23 | 4 / 141 | 61 ms | 80.5 % |
 | | Voxtral MLX, 600-s passes (M1 Max, 2026-09) | 26.20 | 22.56 | 5 / 141 | 65 ms | 72.8 % |
+| | CrispASR Voxtral Q8_0, patched ¶, one pass (M4) | 26.53 | 22.89 | 5 / 141 | — | — |
 | | Whisper large-v3-turbo, disfluencies on (M1 Max, 2026-09) | 29.81 | 26.62 | 12 / 141 | 40 ms | 76.5 % |
 | EN2002a | Cohere 2B Q5_K, verbatim | **29.82** | **28.69** | 93 / 258 | **10 ms** | **93.9 %** |
 | | Cohere Nano Q8_0, verbatim | 30.06 | 29.05 | 102 / 258 | 10 ms | 94.0 % |
@@ -561,13 +566,14 @@ the M1 Max (September) and at 416-s passes on the M4 (today) differ by 0.2 to
 0.7 points on all four meetings. Part of that is the engine's changes since
 September, which also made its timing better.
 
-### Voxtral through CrispASR: the recognition holds, the speed does not
+### Voxtral through CrispASR: the recognition holds, the speed needs a patch
 
 | | hard WER / CER | video call WER / CER | Speed (M4) | Peak |
 |---|---:|---:|---:|---:|
 | voxtral-mini-8bit, MLX (this fork) | 5.45 / 3.29 | 2.68 / 1.68 | 2.4x / 2.2x | 7.0–7.9 GB |
-| CrispASR Voxtral Q8_0 | 4.98 / 3.83 | 1.28 / 0.81 § | 0.38x / 0.17x | 5.2 GB |
-| CrispASR Voxtral Q4_K | 8.29 / 7.42 | — | 0.31x | 2.8 GB |
+| CrispASR Voxtral Q8_0, v0.8.58 | 4.98 / 3.83 | 1.28 / 0.81 § | 0.38x / 0.17x | 5.2 GB |
+| CrispASR Voxtral Q8_0, patched | 4.98 / 3.83 | 1.28 / 0.81 § | 2.36x / 2.56x | 5.2 GB |
+| CrispASR Voxtral Q4_K, v0.8.58 | 8.29 / 7.42 | — | 0.31x | 2.8 GB |
 
 **The recognition holds.** On the hard passage CrispASR's Q8_0 writes exactly
 what transcribe.cpp's Q8_0 wrote: the same 10 substitutions, 10 deletions and
@@ -581,17 +587,48 @@ whole-file at ±0.24 points on FLEURS, so the per-block floor itself buys
 nothing. Q4_K loses badly, as 4-bit affine did under MLX (8.06 / 6.05): 18
 deletions against 10.
 
-**The speed does not.** The same Q8_0 model runs at 7x realtime in
-transcribe.cpp on an M1 Max, and the MLX engine runs at 2.4x on this M4.
-CrispASR ran at 0.38x on a 2-minute passage and 0.17x on a 5-minute one, with
-the GPU fully busy (Release build, Metal, flash attention on). A 17.5-minute
-AMI meeting in 300-s pieces did not finish in 90 minutes. The cost grows
-faster than the audio: 30 s take 18 s, 60 s take 54 s, 120 s take 315 s and
-300 s take 1765 s, with about 6 s of that being model load. Cutting 60 s into
-two 30-s pieces makes it slower (78 s), not faster. Flash attention off makes it
-slower too (71 s), and the CPU alone is no faster (29 s for 30 s). The cause
-was not traced; it sits in CrispASR's decoder, since the same GGUF runs at 7x
-in transcribe.cpp. It may not show on CUDA, which was not available here.
+**The speed needs a patch.** Released v0.8.58 ran at 0.38x on a 2-minute
+passage and 0.17x on a 5-minute one, with the GPU fully busy, and a 17.5-minute
+AMI meeting did not finish in 90 minutes. The cost grew faster than the audio:
+30 s took 18 s, 60 s took 54 s, 120 s took 315 s and 300 s took 1765 s. The
+same GGUF runs at 7x in transcribe.cpp on an M1 Max.
+
+Timing the stages separately put almost all of it in the decoder's token
+steps. Encoder and prefill took 6–7 s each for 120 s of audio; a token step
+cost 244 ms over 60 s of audio and about 460 ms over 120 s, against some 30 ms
+expected for a 3B model at 8 bit on this chip. The cause is in the attention
+(`core_attn::kv_self_attn`, `GQA_MANUAL_CONT` for Voxtral). Voxtral's decoder
+has 32 query heads and 8 key/value heads. Before every step's flash attention
+the helper repeated each KV head four times and copied the result into a new
+tensor. That copied the whole cache history of all 30 layers once per token,
+so each step grew with everything decoded before it.
+
+The patch (`docs/scripts/engines/crispasr-voxtral-fa-kv-view.patch`, 14
+lines against v0.8.58) does two things. It switches Voxtral to `GQA_NATIVE`, since
+`flash_attn_ext` handles grouped heads itself. It also adds an opt-in
+`fa_view_kv` that hands the strided cache views to flash attention, as the
+existing `eager_view_kv` already does for the eager path. Each half alone
+was measured:
+
+| 120-s hard passage, M4, Q8_0 | ms per token | total |
+|---|---:|---:|
+| v0.8.58 | ≈460 | 315 s |
+| `GQA_NATIVE` only | 120–131 | 93–101 s |
+| `GQA_NATIVE` + `fa_view_kv` | 49–53 | 49–51 s |
+
+The transcripts are byte-identical across all arms, on the hard passage and
+on 60 s of the video call. CrispASR's own opt-in step-graph cache
+(`CRISPASR_VOXTRAL_STEP_CACHE=1`) leaves the copy in place: 190 against 244 ms
+per token on those 60 s. Patched, the hard passage runs at 2.36x and 300 s
+of the video call at 2.56x, model load included. That is level with the MLX
+engine on the same M4 (2.4x / 2.2x). The 17.5-minute ES2004a meeting, which
+had not finished in 90 minutes, now runs in one pass at 2.5x. It scores 26.53 %
+WER, between the MLX engine's 416-s (26.88) and 600-s passes (26.20). A step
+still costs about 63 ms at 5 000 tokens of context, against 45 ms at 1 500.
+What remains is mostly prefill: 3 758 prompt tokens for 300 s take 19.5 s.
+The CPU path runs and writes the same kind of text; its speed was not
+measured. On CUDA nothing was measured, so whether the copy cost as much there
+is open. The patch has not been offered to CrispASR.
 
 **Silence: the model's fault, not the runtime's.** On 30 s of digital silence
 CrispASR's Voxtral writes a whole German sentence about a town's inhabitants.
@@ -618,7 +655,7 @@ transcribe.cpp:
   the logits hook our loop breaker needs.
 * Word times only through a separate CTC aligner (`-am auto`), not from
   Voxtral itself.
-* Speed, as above.
+* Speed, without the patch above.
 
 ### What it would mean for noScribe
 
@@ -630,10 +667,12 @@ transcribe.cpp:
   here.
 * **It does not replace Voxtral where Voxtral runs.** On German conversation
   Voxtral keeps a lead of almost a factor of two over Cohere, with the
-  provenance caveat above. CrispASR's Voxtral is no way to bring that lead to
-  other platforms today: it is slower than realtime on Apple Silicon, has no
-  loop defence, and was not measured on CUDA. On Apple Silicon the MLX engine
-  stays.
+  provenance caveat above. CrispASR's Voxtral could bring that lead to other
+  platforms: with the patch above it is as fast as the MLX engine on Apple
+  Silicon and recognises as well. What it lacks is what makes the MLX engine
+  safe on long interviews: the loop defence, the silence guard, and word times
+  from the model itself. It was also not measured on CUDA. On Apple Silicon
+  the MLX engine stays for now.
 * **Whisper is still needed for languages.** Cohere 2.0 and Voxtral together
   cover 15 of the 57 languages noScribe offers; the other 42 have only Whisper.
   On the measured languages Whisper has no quality advantage left, but it
@@ -850,6 +889,8 @@ python docs/scripts/engines/crispasr_wer.py ref <crispasr> <cohere-transcribe-2-
     Audiotest2/referenz/hart_780-900_REFERENZ.txt \
     Audiotest2/referenz/hart_780-900.wav [--mode verbatim] [--cpu]
 python docs/scripts/engines/crispasr_wer.py fleurs <crispasr> <gguf> 100
+# Voxtral at MLX speed: git apply docs/scripts/engines/crispasr-voxtral-fa-kv-view.patch
+# in the CrispASR checkout before building
 # AMI Mix-Headset meeting from benchmarks-local/ami (or AMI_DIR); cohere in verbatim
 python docs/scripts/engines/crispasr_wer.py ami <crispasr> <gguf> ES2004a
 # the same scoring for words another engine wrote ([{"word","start"}, ...])

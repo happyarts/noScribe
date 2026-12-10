@@ -70,7 +70,7 @@ Parakeet takes a beam width, Nemotron takes `language[@right_context]`, Qwen
 takes `de` / `auto` / `chunkN` / `vocab:…`, Cohere takes its decoder-prompt toggles (`plain`, `nopnc`, `itn`, `timestamp`,
 `diarize`) and has a `tokens` mode that reports which of them the tokenizer
 actually knows; Cohere 2.0 takes `mode[@size][@language]` (`clean`/`verbatim`,
-`2b`/`nano`, `de`/`auto`) and adds `times` and `silence` modes. CrisperWhisper takes `intended` / `verbatim`, optionally `@turbo` and the other sizes. `crispasr_wer.py` takes the CLI and the GGUF before the reference, and flags instead of an arm: `--lang`, `--mode clean|verbatim`, `--cpu`, `--threads N`, `--align` (CrispASR's CTC aligner), `--chunk N` (cut into N-second pieces), `--timeout N` and `--nowarm`; its `ami` and `amiscore` modes score a meeting, the latter for words a different engine wrote. VibeVoice needs no arm; it emits speaker, time and text anyway.
+`2b`/`nano`, `de`/`auto`) and adds `times` and `silence` modes. CrisperWhisper takes `intended` / `verbatim`, optionally `@turbo` and the other sizes. `crispasr_wer.py` takes the CLI and the GGUF before the reference, and flags instead of an arm: `--lang`, `--mode clean|verbatim`, `--cpu`, `--threads N`, `--align` (CrispASR's CTC aligner), `--chunk N` (cut into N-second pieces), `--timeout N` and `--nowarm`; its `ami` and `amiscore` modes score a meeting, the latter for words a different engine wrote. Beside it, `crispasr-voxtral-fa-kv-view.patch` is the fix for CrispASR v0.8.58's slow Voxtral decoder; `git apply` it in the CrispASR checkout before building to reproduce the patched speeds. VibeVoice needs no arm; it emits speaker, time and text anyway.
 
 ## Adding a tenth
 
