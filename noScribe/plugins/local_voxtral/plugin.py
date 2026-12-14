@@ -1,7 +1,9 @@
 """Plugin adapter for the bundled Voxtral engine (noScribe/voxtral_engine.py).
 
-Voxtral runs on MLX, so it is offered on Apple Silicon only, and has no device
-setting and no CUDA fallback. Besides the request's own fields it reads:
+The `runtime` setting picks the library that decodes. "mlx" (the default)
+runs on Apple Silicon only; "crispasr" runs wherever the crispasr package
+does, and offers only the models with a published GGUF. Neither has a device
+setting or a CPU fallback here. Besides the request's own fields it reads:
 
 - ``extensions["noscribe"]``, the job data main.py adds to local requests:
   ``needs_timing`` (False when the output carries no times, which lets the
@@ -57,11 +59,14 @@ class LocalVoxtralPlugin:
         """The shipped builds whose weights are present or downloadable. Asked
         again on every menu opening, so a build converted while the app runs
         (tools/quantize_voxtral.py) appears without a restart."""
-        if not _apple_silicon():
+        runtime = self.settings.runtime
+        if runtime == "mlx" and not _apple_silicon():
             return []
         try:
             from ... import voxtral_engine
-            if not voxtral_engine.is_available():
+            crispasr = runtime == "crispasr"
+            if not (voxtral_engine.is_available("crispasr") if crispasr
+                    else voxtral_engine.is_available()):
                 return []
             return [
                 ModelDescriptor(
@@ -71,7 +76,9 @@ class LocalVoxtralPlugin:
                     capabilities=self.manifest.capabilities,
                 )
                 for name in voxtral_engine.VOXTRAL_MODELS
-                if voxtral_engine.has_local_build(name)
+                # CrispASR has only the models with a published GGUF.
+                if (name in voxtral_engine.CRISPASR_MODELS if crispasr
+                    else voxtral_engine.has_local_build(name))
             ]
         except Exception as error:
             logger.warning("Could not list the Voxtral models: %s", error)
@@ -98,6 +105,10 @@ class LocalVoxtralPlugin:
         from ... import voxtral_engine
         if name not in voxtral_engine.VOXTRAL_MODELS:
             raise ValueError(f"Unknown Voxtral model: {name!r}")
+        if self.settings.runtime == "crispasr":
+            if name not in voxtral_engine.CRISPASR_MODELS:
+                raise ValueError(f"{name} has no CrispASR build; use the mlx runtime.")
+            return voxtral_engine.CRISPASR_MODELS[name]
         return voxtral_engine.resolve_model(name, voxtral_engine.VOXTRAL_MODELS[name])
 
     def transcribe(self, request, on_segment, *, on_log=None, on_status=None,
@@ -131,6 +142,7 @@ class LocalVoxtralPlugin:
             "corrections_path": transcript_corrections.ensure_default_file(self._corrections_dir),
             "speaker_names": job.get("speaker_names") or None,
             "ram_reserve_gb": self.settings.ram_reserve_gb or None,
+            "runtime": self.settings.runtime,
             # Same converted-WAV timeline the engine reads, in seconds.
             "speaker_turns": (
                 [[segment.start_ms / 1000.0, segment.end_ms / 1000.0, segment.label]

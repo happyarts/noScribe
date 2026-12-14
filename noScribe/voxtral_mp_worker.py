@@ -86,6 +86,8 @@ def voxtral_proc_entrypoint(args: dict, q):
             # Used to cut looping chunks at speaker-turn boundaries and to log
             # a diarization profile when a loop resists repair.
             speaker_turns=args.get("speaker_turns"),
+            # "mlx" or "crispasr": which library decodes (plugin setting).
+            runtime=args.get("runtime") or "mlx",
             log_cb=plog,
             progress_cb=progress,
             segment_cb=send_segment,

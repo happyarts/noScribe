@@ -49,7 +49,7 @@ def test_voxtral_hands_its_worker_the_job(tmp_path, monkeypatch):
         'audio_path': 'a.wav', 'language_code': 'de', 'need_timestamps': False,
         'voxtral_repo': 'repo/voxtral-mini-8bit', 'chunk_sec': 120,
         'corrections_path': str(tmp_path / 'voxtral_corrections.yml'), 'speaker_names': ['Mona', 'Lena'],
-        'ram_reserve_gb': None, 'speaker_turns': [[1.5, 4.2, 'SPEAKER_01']]}
+        'ram_reserve_gb': None, 'runtime': 'mlx', 'speaker_turns': [[1.5, 4.2, 'SPEAKER_01']]}
     assert (tmp_path / 'voxtral_corrections.yml').exists()
     assert status == [('voxtral_path_short', {}, 'debug')]
     assert 'on_status' in callbacks

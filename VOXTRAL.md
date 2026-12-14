@@ -200,6 +200,71 @@ instead — that is the knob the automatic length is computed against. (The olde
 where the plugin file leaves a setting out.) Raising it past 10 minutes
 is refused — see the cap above.
 
+## Running on CrispASR instead of MLX (experimental)
+
+The engine can decode with [CrispASR](https://github.com/CrispStrobe/CrispASR)
+(ggml, C++) instead of MLX. Everything around the decode stays the same —
+pass sizing, loop detection and the retry ladder, forced alignment, the
+corrections list — only the model call changes. MLX remains the default.
+
+Set it in `plugin-settings/local-voxtral.yml`:
+
+```yaml
+runtime: crispasr
+```
+
+and install the binding into the venv (`pip install crispasr==0.8.59`). Only
+Voxtral Mini has a published GGUF build (Q8_0, the counterpart of the MLX
+8-bit model, downloaded on first use, 5 GB); the menu offers nothing else on
+this runtime. Because ggml is not tied to Apple Silicon, the plugin offers the
+runtime on any machine where the binding imports.
+
+**It needs two fixes to CrispASR's Python session that no release carries
+yet.** Released, the session cuts Voxtral into 30-s pieces that each start
+with an empty context and caps a call at 512 tokens, and it prompts
+`lang:auto` literally when asked to detect the language. On a 300-s call
+recording that costs WER 1.28 % → 6.17 %. Build CrispASR from a tree with the
+fixes and point noScribe at the library:
+
+```bash
+export NOSCRIBE_CRISPASR_LIB=/path/to/CrispASR/build/src/libcrispasr.dylib
+```
+
+What the CrispASR runtime does not have:
+
+- **No in-place loop breaker.** CrispASR offers no hook into the decode, so a
+  loop is only found after the pass, which by then has run to its token budget.
+  The ladder still recovers (salvage, higher temperature, splitting), but a
+  looping pass costs its full length first.
+- **No repetition penalty.** CrispASR's Voxtral path ignores it, so the ladder
+  skips that last rung.
+- **No percentile mel floor** (`_PercentileFloorFeatures`); CrispASR computes
+  its own log-Mel.
+- **No live progress** while a pass decodes; the bar moves once per pass.
+
+Measured on an M4 with 16 GB, German, the whole engine (load, decode,
+alignment), each file a single pass on both runtimes:
+
+| Recording | CrispASR WER / CER | time | MLX WER / CER | time |
+|---|---|---|---|---|
+| interview, 120 s | 4.98 % / 3.83 % | 67 s | 5.45 % / 3.29 % | — ¹ |
+| podcast A, 360 s | 3.44 % / 1.93 % | 162 s | 3.53 % / 1.95 % | 331 s |
+| podcast B, 360 s | 3.90 % / 2.26 % | 137 s | 2.81 % / 1.66 % | 258 s |
+| video call, 300 s | 1.28 % / 0.81 % | 114 s | 2.68 % / 1.68 % | 234 s |
+
+¹ That run included the model download, so its time says nothing.
+
+CrispASR takes about half the time at the same accuracy, within the spread
+between files. Its passes may be longer: the GGUF model's footprint grows more
+slowly with the pass length (`CRISP_MINI8_FIXED`/`_SLOPE` in
+`voxtral_engine.py`), so the same machine sizes 600-s passes where MLX sizes
+about 400 s.
+
+Both runtimes loop on the same audio. On a 346-s window of a German interview
+that loops on MLX at temperature 0, 0.2 and 0.5 (clean at 0.8), CrispASR
+loops at 0 and 0.2 ("Ja." 3,162 times, 430 s for the pass) and is clean at
+0.5 and 0.8 (90 s). Beam search (5 beams) did not finish.
+
 ## Correcting brand / product / programme names
 
 Voxtral has no hotword support, so it mis-hears proper names. Maintain a simple
