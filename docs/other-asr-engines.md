@@ -624,9 +624,26 @@ per token on those 60 s. Patched, the hard passage runs at 2.36x and 300 s
 of the video call at 2.56x, model load included. That is level with the MLX
 engine on the same M4 (2.4x / 2.2x). The 17.5-minute ES2004a meeting, which
 had not finished in 90 minutes, now runs in one pass at 2.5x. It scores 26.53 %
-WER, between the MLX engine's 416-s (26.88) and 600-s passes (26.20). A step
-still costs about 63 ms at 5 000 tokens of context, against 45 ms at 1 500.
-What remains is mostly prefill: 3 758 prompt tokens for 300 s take 19.5 s.
+WER, between the MLX engine's 416-s (26.88) and 600-s passes (26.20).
+
+What remains is close to what the M4 can do. Profiled per Metal operation
+(`CRISPASR_METAL_PROFILE=1` and `=2`, CrispASR main `a9a1a05`, 2026-12-14, a
+quiet machine):
+
+* A decode step is 933 graph nodes, 40 ms of GPU time and 1.3 ms of host
+  encoding over 60 s of audio. Matrix products take 91 % of it and flash
+  attention 4.5 %. They read 3.84 GB of Q8_0 weights per token (decoder 3.41,
+  output layer 0.43), which is 95 GB/s, about 80 % of the M4's memory
+  bandwidth. Little is left to win in code; only a smaller quantisation would
+  read less. Q4_K loses too much (above), and Q5_K or Q6_K are not published.
+* Prefill for 300 s (3 758 tokens) takes 11–12 s, 77 % of it matrix products
+  at about 2.6 TFLOPS, some 60 % of the GPU's peak, and 16 % attention.
+* The encoder takes 1.0–1.1 s per 30-s window, about the same efficiency.
+
+On the same day the 300-s video call ran in 88 s with model load (3.4x,
+5.2 GB peak). The MLX engine took 108 s on the same file without its load
+(2.78x, 7.9 GB). The text is unchanged (1.28 / 0.81 %). The 2.56x above was
+measured on 2026-12-10 with an older build and a busier machine.
 On the CPU (8 threads) a step drops from 116 to 64 ms over 60 s of audio,
 output byte-identical too. CrispASR merged the fix as pull request 647
 (2026-12-10, `8f36237`), as the option `CRISPASR_VOXTRAL_VIEW_KV`, and the
