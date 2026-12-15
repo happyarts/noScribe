@@ -442,8 +442,9 @@ only route to it off Apple Silicon besides transcribe.cpp.
 
 Setup: v0.8.58, built from source (Release, Metal). The GGUFs come from the
 `cstr/` repos on the Hub, the conversions CrispASR's maintainer publishes.
-Everything ran on an **M4 with 16 GB**, where this fork's MLX Voxtral cuts long
-audio into 416-s passes; on a 32 GB M1 Max it uses 600-s passes. Script:
+Everything ran on an **M4 with 16 GB**, where this fork's MLX Voxtral then cut
+long audio into 416-s passes (600-s ones since the memory model was refitted to
+the bf16 features on 15 December 2026, as on a 32 GB M1 Max). Script:
 `docs/scripts/engines/crispasr_wer.py`.
 
 ### Cohere 2.0 through CrispASR is Cohere 2.0
