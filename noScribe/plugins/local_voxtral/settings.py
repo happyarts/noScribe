@@ -4,7 +4,8 @@ from dataclasses import asdict, dataclass
 
 from ..settings import settings_values
 
-# The engine's RUNTIMES, repeated so the settings import nothing heavy.
+# The engine's RUNTIME_MODULES keys, repeated so the settings import nothing
+# heavy (a test keeps the two equal).
 RUNTIMES = ("mlx", "crispasr")
 
 

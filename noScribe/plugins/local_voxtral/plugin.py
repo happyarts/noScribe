@@ -65,8 +65,7 @@ class LocalVoxtralPlugin:
         try:
             from ... import voxtral_engine
             crispasr = runtime == "crispasr"
-            if not (voxtral_engine.is_available("crispasr") if crispasr
-                    else voxtral_engine.is_available()):
+            if not voxtral_engine.is_available(runtime):
                 return []
             return [
                 ModelDescriptor(
@@ -142,7 +141,6 @@ class LocalVoxtralPlugin:
             "corrections_path": transcript_corrections.ensure_default_file(self._corrections_dir),
             "speaker_names": job.get("speaker_names") or None,
             "ram_reserve_gb": self.settings.ram_reserve_gb or None,
-            "runtime": self.settings.runtime,
             # Same converted-WAV timeline the engine reads, in seconds.
             "speaker_turns": (
                 [[segment.start_ms / 1000.0, segment.end_ms / 1000.0, segment.label]

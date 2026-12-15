@@ -51,17 +51,16 @@ _EST_TOKENS_PER_SEC = 3.0
 def is_available(runtime="mlx"):
     """True if the Voxtral backend and its dependencies can be imported.
 
-    `runtime` is "mlx" (mlx-voxtral, Apple Silicon) or "crispasr" (the
-    crispasr package). Both need transformers for the forced aligner.
+    `runtime` is a key of RUNTIME_MODULES. Both need transformers for the
+    forced aligner.
 
     Deliberately NOT cached: the local-voxtral plugin re-checks this on every
     dropdown open so a backend pip-installed while the app runs appears without a
     restart. The check is three cheap importlib.util.find_spec lookups (no heavy
     import), so re-running it per dropdown open is negligible."""
     import importlib.util
-    decoder = "crispasr" if runtime == "crispasr" else "mlx_voxtral"
     return all(importlib.util.find_spec(m) is not None
-               for m in (decoder, "transformers", "soundfile"))
+               for m in (RUNTIME_MODULES[runtime], "transformers", "soundfile"))
 
 
 def _log(cb, level, msg):
@@ -186,15 +185,13 @@ MIN_HEADROOM_GB = 6
 #          60 / 300 / 600 / 900 s. Most of it is the 5 GB of weights; the KV
 #          cache grows slowly. The entry over-predicts every point by 12-22 %,
 #          the same kind of cushion as mini8's.
-CRISP_MINI8_FIXED = 5.8
-CRISP_MINI8_SLOPE = 0.0025
 MEM_MODEL = {
     "mini":   {"fixed": 7.9, "slope": 0.016},
     "mini8":  {"fixed": 6.5, "slope": 0.0060},   # generate_step path; see note above
     "small":  {"fixed": 16.5, "slope": 0.0070},  # generate_step path; see note above
     "small6": {"fixed": 20.9, "slope": 0.0135},
     "small8": {"fixed": 27.4, "slope": 0.0135},
-    "crisp_mini8": {"fixed": CRISP_MINI8_FIXED, "slope": CRISP_MINI8_SLOPE},
+    "crisp_mini8": {"fixed": 5.8, "slope": 0.0025},
 }
 
 # Window size for the wav2vec2 alignment forward pass. Kept small so the
@@ -261,11 +258,13 @@ VOXTRAL_MODELS = {
     "voxtral-small-4bit": "MarkusKaemmerer/Voxtral-Small-24B-2507-4bit-dense-encoder",
 }
 
-# The same models decoded by CrispASR (ggml) instead of MLX, as
-# "<hub repo>/<file>". CrispASR runs on Windows, Linux and CUDA as well as on
-# Apple Silicon. Only the 3B model has a published GGUF; Q8_0 is the build that
+# The libraries that can decode, by the name the plugin setting uses, and the
+# module each needs. A GGUF model is decoded by CrispASR, anything else by MLX.
+RUNTIME_MODULES = {"mlx": "mlx_voxtral", "crispasr": "crispasr"}
+
+# The same models as GGUF for CrispASR (ggml), as "<owner>/<repo>/<file>" on
+# the hub. Only the 3B model has a published GGUF; Q8_0 is the build that
 # matches the MLX 8-bit one (docs/other-asr-engines.md, the CrispASR section).
-RUNTIMES = ("mlx", "crispasr")
 CRISPASR_MODELS = {
     "voxtral-mini-8bit": "cstr/voxtral-mini-3b-2507-GGUF/voxtral-mini-3b-2507-q8_0.gguf",
 }
@@ -310,6 +309,16 @@ def has_local_build(name):
 
 def _is_gguf(repo):
     return str(repo).lower().endswith(".gguf")
+
+
+def _hub_file(ref):
+    """("<owner>/<repo>", "<file>") for a hub file reference, None for
+    anything else, which is a local path."""
+    ref = str(ref)
+    parts = ref.split("/")
+    if os.path.isabs(ref) or "\\" in ref or len(parts) != 3 or not all(parts):
+        return None
+    return "/".join(parts[:2]), parts[2]
 
 # Forced-alignment (word timestamps) is language dependent. Use a wav2vec2 CTC
 # model that matches the transcription language when we have one (best accuracy,
@@ -2231,13 +2240,13 @@ def _needs_download(repo):
     a download that is not happening. Only the config is looked for, so a
     download interrupted after its first files resumes unannounced: which
     weight files a snapshot has differs from model to model."""
-    if os.path.isdir(str(repo)) or os.path.isfile(str(repo)):
+    if os.path.exists(str(repo)):
         return False
     try:
         from huggingface_hub import try_to_load_from_cache
         if _is_gguf(repo):
-            hub_repo, filename = str(repo).rsplit("/", 1)
-            return not isinstance(try_to_load_from_cache(hub_repo, filename), str)
+            hub = _hub_file(repo)
+            return hub is not None and not isinstance(try_to_load_from_cache(*hub), str)
         return not isinstance(try_to_load_from_cache(str(repo), "config.json"), str)
     except Exception:
         return False
@@ -2574,28 +2583,12 @@ class _Voxtral:
 
 
 class _CrispVoxtral:
-    """Voxtral decoded by CrispASR (ggml) instead of MLX.
+    """Voxtral decoded by CrispASR (ggml) instead of MLX, from a GGUF model.
 
-    Same `transcribe_array` as `_Voxtral`, so chunking, the loop and language
-    repairs, the forced alignment and the corrections all stay as they are;
-    only the decode differs. What CrispASR does not offer:
-
-    - The in-place `_LoopBreaker`: CrispASR exposes no hook into the logits,
-      so a loop is caught afterwards by the transcript-level detector and runs
-      to `max_new_tokens` first.
-    - The repetition penalty: its Voxtral path ignores it, so the penalty rung
-      of the retry ladder is skipped (`supports_repetition_penalty`).
-    - The percentile clamp floor of the log-Mel (`_PercentileFloorFeatures`):
-      CrispASR computes the log-Mel itself, with the maximum over each 30 s
-      window.
-    - A live token count: CrispASR reports the tokens after the pass, so the
-      progress bar moves per pass, not within one.
-
-    It needs a CrispASR whose session decodes Voxtral in one context and
-    understands "auto" (the local fixes beside CrispASR v0.8.59). Older ones
-    cut every 30 s and start the decoder afresh; with auto-chunking switched
-    off they refuse a pass over 30 s instead, which the first pass reports.
-    `NOSCRIBE_CRISPASR_LIB` points the binding at another libcrispasr.
+    Same `transcribe_array` as `_Voxtral`, so everything around the decode
+    stays as it is. VOXTRAL.md lists what this runtime lacks and which
+    CrispASR it needs; `NOSCRIBE_CRISPASR_LIB` points the binding at a
+    libcrispasr of one's own.
     """
 
     supports_repetition_penalty = False
@@ -2604,9 +2597,13 @@ class _CrispVoxtral:
         import crispasr
         path = str(ref)
         if not os.path.isfile(path):
-            from huggingface_hub import hf_hub_download
-            hub_repo, filename = path.rsplit("/", 1)
-            path = hf_hub_download(hub_repo, filename)
+            hub = _hub_file(path)
+            if hub is None:
+                raise FileNotFoundError(f"Voxtral GGUF model not found: {path}")
+            from huggingface_hub import hf_hub_download, try_to_load_from_cache
+            # The cached copy first: hf_hub_download asks the hub every time.
+            cached = try_to_load_from_cache(*hub)
+            path = cached if isinstance(cached, str) else hf_hub_download(*hub)
         self.session = crispasr.Session(
             path, n_threads=max(1, min(8, os.cpu_count() or 4)),
             lib_path=os.environ.get("NOSCRIBE_CRISPASR_LIB") or None)
@@ -2621,6 +2618,8 @@ class _CrispVoxtral:
         # loop and the speech after it is lost without a retry. Measured on a
         # 346-s window that loops on "Ja.": 785 words collapsed, where the raw
         # text carries 102 "Ja." in a row and the ladder would recover the rest.
+        # CrispASR reads the switch from the environment, so it holds for the
+        # whole process; the worker runs in its own.
         os.environ["CRISPASR_NGRAM_LOOPFIX_OFF"] = "1"
 
     def transcribe_array(self, audio, language, max_new_tokens=4096,
@@ -2641,15 +2640,19 @@ class _CrispVoxtral:
         segments = self.session.transcribe(
             np.ascontiguousarray(audio, dtype=np.float32), SAMPLE_RATE,
             language=language or "auto")
+        text = " ".join(seg.text for seg in segments).strip()
         if info is not None:
-            info["loop_kicks"] = 0
-            info["loop_gave_up"] = False
+            # Nothing breaks a loop inside a CrispASR pass, so a pass that
+            # loops ends in it and misses the speech after it, as a pass the
+            # MLX breaker gave up on does: the ladder must not keep it as
+            # covering the whole window.
+            info["loop_gave_up"] = _looks_degenerate(text)
         if token_cb is not None:
             try:
                 token_cb(sum(len(seg.tokens) for seg in segments))
             except Exception:
                 pass
-        return " ".join(seg.text for seg in segments).strip()
+        return text
 
 
 # --------------------------------------------------------------------------- #
@@ -3444,7 +3447,7 @@ def _segments_text_only(text, duration):
 def transcribe(audio_path, language="de", need_timestamps=True,
                voxtral_repo=None, chunk_sec=None,
                corrections_path=None, speaker_names=None, ram_reserve_gb=None,
-               speaker_turns=None, runtime="mlx",
+               speaker_turns=None,
                log_cb=None, progress_cb=None, segment_cb=None):
     """
     Transcribe `audio_path` with Voxtral and return noScribe-compatible segments.
@@ -3468,16 +3471,11 @@ def transcribe(audio_path, language="de", need_timestamps=True,
                         split) and to log a diarization profile when a loop
                         resists the gentle repairs. Without it, splits fall
                         back to the quietest pause, exactly as before.
-    runtime          -> "mlx" (default) or "crispasr": which library decodes.
-                        With "crispasr", `voxtral_repo` is a GGUF, as a path or
-                        "<hub repo>/<file>" (CRISPASR_MODELS); see _CrispVoxtral
-                        for what that runtime does not offer.
+    voxtral_repo     -> an MLX build (VOXTRAL_MODELS) or a GGUF for CrispASR
+                        (CRISPASR_MODELS, or a path); the format picks the
+                        library that decodes.
     """
     import soundfile as sf
-    if runtime not in RUNTIMES:
-        raise ValueError(f"Unknown Voxtral runtime {runtime!r}; use one of {RUNTIMES}.")
-    if voxtral_repo and _is_gguf(voxtral_repo) != (runtime == "crispasr"):
-        raise ValueError(f"{voxtral_repo} is not a model for the {runtime} runtime.")
 
     # "auto"/"multilingual" are how the menu spells "no language". Taken
     # literally they became the pinned language "au"/"mu" -- in the prompt, in
@@ -3510,8 +3508,7 @@ def transcribe(audio_path, language="de", need_timestamps=True,
 
     # The 8-bit mini build as the bare-API default: always fetchable from the
     # hub and its repo name classifies correctly in MEM_MODEL.
-    repo = voxtral_repo or (CRISPASR_MODELS if runtime == "crispasr"
-                            else VOXTRAL_MODELS)["voxtral-mini-8bit"]
+    repo = voxtral_repo or VOXTRAL_MODELS["voxtral-mini-8bit"]
     # The unquantised source releases carry no bit width in their name, so
     # _model_kind would meter them with a quantised profile and wave a too-long
     # pass through -- and the 24B one is a 48 GB download. The GUI never gets
@@ -3576,10 +3573,11 @@ def transcribe(audio_path, language="de", need_timestamps=True,
                  f"chunk_sec={pinned:.0f}s would need {what}; "
                  f"using {chunk_sec}s.")
 
-    quant = "GGUF, CrispASR" if runtime == "crispasr" else _quant_summary(repo)
+    crisp = _is_gguf(repo)
+    quant = "GGUF, CrispASR" if crisp else _quant_summary(repo)
     _log(log_cb, "info", f"Loading Voxtral model: {repo}"
                          + (f" ({quant})" if quant else ""))
-    model_cls = _CrispVoxtral if runtime == "crispasr" else _Voxtral
+    model_cls = _CrispVoxtral if crisp else _Voxtral
     vox = _load_from_hub(lambda: model_cls(repo), "Voxtral model", repo,
                          _DOWNLOAD_GB.get(repo), log_cb)
 

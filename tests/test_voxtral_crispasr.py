@@ -65,7 +65,6 @@ def test_crispasr_runtime_hands_the_worker_the_gguf(tmp_path):
                                    language='de', include_disfluencies=False)
     plugin.transcribe(request, on_segment=print)
     (args,) = host.runs
-    assert args['runtime'] == 'crispasr'
     assert args['voxtral_repo'] == GGUF
 
 
@@ -82,11 +81,10 @@ def test_the_gguf_is_sized_with_its_own_memory_profile():
     assert _model_kind('/models/voxtral-mini-3b-2507-q8_0.gguf') == 'crisp_mini8'
 
 
-@pytest.mark.parametrize('runtime, repo', [('crispasr', 'models/voxtral-mini-8bit'),
-                                           ('mlx', GGUF), ('onnx', GGUF)])
-def test_transcribe_refuses_a_model_of_the_other_runtime(tmp_path, runtime, repo):
-    with pytest.raises(ValueError):
-        voxtral_engine.transcribe(str(tmp_path / 'missing.wav'), voxtral_repo=repo, runtime=runtime)
+def test_the_settings_offer_the_runtimes_the_engine_has():
+    """The settings keep their own copy so that they import nothing heavy."""
+    from noScribe.plugins.local_voxtral import settings
+    assert settings.RUNTIMES == tuple(voxtral_engine.RUNTIME_MODULES)
 
 
 class FakeSession:
@@ -122,7 +120,7 @@ def test_transcribe_array_drives_the_session():
     assert text == 'Hallo Welt.'
     assert session.calls == [('max_new_tokens', 900), ('temperature', 0.0, 0),
                              ('transcribe', np.float32, SAMPLE_RATE, 'auto')]
-    assert info == {'loop_kicks': 0, 'loop_gave_up': False}
+    assert info == {'loop_gave_up': False}
     assert beats == [3]
 
 
@@ -163,3 +161,31 @@ def test_the_session_hands_over_the_raw_text(tmp_path, monkeypatch):
     monkeypatch.setenv('CRISPASR_NGRAM_LOOPFIX_OFF', '0')  # restored after the test
     _CrispVoxtral(str(model))
     assert os.environ['CRISPASR_NGRAM_LOOPFIX_OFF'] == '1'
+
+
+@pytest.mark.parametrize('path', ['/models/gone/voxtral-mini-3b-2507-q8_0.gguf',
+                                  'models/voxtral-mini-3b-2507-q8_0.gguf',
+                                  'C:\\models\\voxtral-mini-3b-2507-q8_0.gguf'])
+def test_a_missing_local_gguf_is_reported_as_missing(monkeypatch, path):
+    """Only "<owner>/<repo>/<file>" goes to the hub; a local path that is gone
+    must not surface as a malformed hub repo id."""
+    monkeypatch.setitem(sys.modules, 'crispasr', SimpleNamespace(Session=None))
+    with pytest.raises(FileNotFoundError, match='not found'):
+        _CrispVoxtral(path)
+
+
+def test_a_looping_pass_counts_as_cut_short():
+    """Nothing breaks a loop inside a CrispASR pass, so one that loops ends in
+    the loop; the ladder must not keep it as covering the whole window."""
+    info = {}
+    crisp_vox(FakeSession(('na ' * 500).strip())).transcribe_array(np.zeros(10), 'de', info=info)
+    assert info == {'loop_gave_up': True}
+
+
+def test_only_a_hub_reference_counts_as_a_download():
+    """A missing local path is no hub repo: announcing a 5 GB download for it,
+    or blaming the network, would point the user the wrong way."""
+    assert voxtral_engine._hub_file(GGUF) == tuple(GGUF.rsplit('/', 1))
+    for path in ('models/voxtral-mini-3b-2507-q8_0.gguf', '/m/a/b.gguf', 'C:\\m\\a\\b.gguf'):
+        assert voxtral_engine._hub_file(path) is None
+        assert not voxtral_engine._needs_download(path)

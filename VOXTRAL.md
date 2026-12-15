@@ -217,7 +217,9 @@ and install the binding into the venv (`pip install crispasr==0.8.59`). Only
 Voxtral Mini has a published GGUF build (Q8_0, the counterpart of the MLX
 8-bit model, downloaded on first use, 5 GB); the menu offers nothing else on
 this runtime. Because ggml is not tied to Apple Silicon, the plugin offers the
-runtime on any machine where the binding imports.
+runtime on any machine where the binding imports. Its passes are sized against
+the installed RAM, as on a Mac, where the GPU shares it; with a CUDA build the
+GPU's own memory is the limit, so pin `chunk_sec` there to what it holds.
 
 **It needs two fixes to CrispASR's Python session that no release carries
 yet.** Released, the session cuts Voxtral into 30-s pieces that each start
@@ -235,7 +237,10 @@ What the CrispASR runtime does not have:
 - **No in-place loop breaker.** CrispASR offers no hook into the decode, so a
   loop is only found after the pass, which by then has run to its token budget.
   The ladder still recovers (salvage, higher temperature, splitting), but a
-  looping pass costs its full length first.
+  looping pass costs its full length first: on the 346-s window below, 430 s
+  where a clean pass takes 90 s. The engine takes CrispASR's raw text
+  (`CRISPASR_NGRAM_LOOPFIX_OFF`), because its loop collapse turns such a pass
+  into text that reads clean and ends early.
 - **No repetition penalty.** CrispASR's Voxtral path ignores it, so the ladder
   skips that last rung.
 - **No percentile mel floor** (`_PercentileFloorFeatures`); CrispASR computes
@@ -252,9 +257,8 @@ runtimes:
 | podcast B, 360 s | 3.90 % / 2.26 % | 2.81 % / 1.66 % |
 | video call, 300 s | 1.28 % / 0.81 % | 2.68 % / 1.68 % |
 
-The accuracy is the same within the spread between files. The speed differs
-less than a first run suggested (half the time; the machine was busy during
-its MLX half). Measured again on a quiet machine on the video call:
+The accuracy is the same within the spread between files. The speed, on a
+quiet machine and the video call:
 
 | 300-s video call, M4 | CrispASR | MLX |
 |---|---|---|
@@ -270,14 +274,14 @@ difference is how close each gets to the memory bandwidth: ggml's Q8_0 kernels
 about 80 % (`docs/other-asr-engines.md`), MLX about half. The loop breaker is
 not the cause: MLX decodes the pass in the same time with and without it
 (114 s). CrispASR's passes may also be longer: the GGUF model's footprint grows
-more slowly with the pass length (`CRISP_MINI8_FIXED`/`_SLOPE` in
+more slowly with the pass length (`MEM_MODEL["crisp_mini8"]` in
 `voxtral_engine.py`), so the same machine sizes 600-s passes where MLX sizes
 about 400 s.
 
 Both runtimes loop on the same audio. On a 346-s window of a German interview
 that loops on MLX at temperature 0, 0.2 and 0.5 (clean at 0.8), CrispASR
-loops at 0 and 0.2 ("Ja." 3,162 times, 430 s for the pass) and is clean at
-0.5 and 0.8 (90 s). Beam search (5 beams) did not finish.
+loops at 0 and 0.2 ("Ja." 3,162 times) and is clean at 0.5 and 0.8. Beam
+search (5 beams) did not finish.
 
 ## Correcting brand / product / programme names
 

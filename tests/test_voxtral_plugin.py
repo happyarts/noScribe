@@ -49,7 +49,7 @@ def test_voxtral_hands_its_worker_the_job(tmp_path, monkeypatch):
         'audio_path': 'a.wav', 'language_code': 'de', 'need_timestamps': False,
         'voxtral_repo': 'repo/voxtral-mini-8bit', 'chunk_sec': 120,
         'corrections_path': str(tmp_path / 'voxtral_corrections.yml'), 'speaker_names': ['Mona', 'Lena'],
-        'ram_reserve_gb': None, 'runtime': 'mlx', 'speaker_turns': [[1.5, 4.2, 'SPEAKER_01']]}
+        'ram_reserve_gb': None, 'speaker_turns': [[1.5, 4.2, 'SPEAKER_01']]}
     assert (tmp_path / 'voxtral_corrections.yml').exists()
     assert status == [('voxtral_path_short', {}, 'debug')]
     assert 'on_status' in callbacks
@@ -230,12 +230,12 @@ def test_voxtral_offers_its_builds_where_it_can_run_them(tmp_path, monkeypatch):
     from noScribe.plugins.local_voxtral import plugin as module
     plugin, _ = voxtral(tmp_path, monkeypatch)
     monkeypatch.setattr(module, "_apple_silicon", lambda: True)
-    monkeypatch.setattr(voxtral_engine, "is_available", lambda: True)
+    monkeypatch.setattr(voxtral_engine, "is_available", lambda runtime="mlx": True)
     models = plugin.list_models()
     assert {model.ref.model_id for model in models} == set(voxtral_engine.VOXTRAL_MODELS)
     assert all(model.ref.backend_id == "local-voxtral" and model.engine == "voxtral"
                and "transcription" in model.capabilities for model in models)
-    monkeypatch.setattr(voxtral_engine, "is_available", lambda: False)
+    monkeypatch.setattr(voxtral_engine, "is_available", lambda runtime="mlx": False)
     assert plugin.list_models() == []
 
 
