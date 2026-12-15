@@ -260,26 +260,24 @@ runtimes:
 | podcast B, 360 s | 3.90 % / 2.26 % | 2.81 % / 1.66 % |
 | video call, 300 s | 1.28 % / 0.81 % | 2.68 % / 1.68 % |
 
-The accuracy is the same within the spread between files. The speed, on a
-quiet machine and the video call:
+The accuracy is the same within the spread between files. The speed on the
+video call, the two runtimes alternating, twice each:
 
 | 300-s video call, M4 | CrispASR | MLX |
 |---|---|---|
-| whole engine (load, decode, alignment) | 117 s | 136 s |
-| the pass alone | 78 s | 115 s |
-| encoder and prefill | 22 s | 27 s |
-| per generated token | 45 ms | 66–72 ms |
-| peak memory of the process | 5.1 GB | 6.2 GB |
+| whole engine (load, decode, alignment) | 132 / 126 s | 117 / 115 s |
+| per generated token | 45 ms | 46 ms |
+| peak memory footprint of the process | 8.1 GB | 9.0 GB |
 
-The gap is in the token steps. Both read about the same bytes per token (8-bit
-weights with a scale per 32 or 64, the output layer quantised too), so the
-difference is how close each gets to the memory bandwidth: ggml's Q8_0 kernels
-about 80 % (`docs/other-asr-engines.md`), MLX about half. The loop breaker is
-not the cause: MLX decodes the pass in the same time with and without it
-(114 s). CrispASR's passes may also be longer: the GGUF model's footprint grows
-more slowly with the pass length (`MEM_MODEL["crisp_mini8"]` in
-`voxtral_engine.py`), so the same machine sizes 600-s passes where MLX sizes
-about 400 s.
+Until 15 December 2026 MLX took 136 s against CrispASR's 117 s, at 66–72 ms
+per token: the float32 log-Mel features carried float32 through the encoder
+into the whole language model and its KV cache. Fed in the encoder's bf16
+(`transcribe_array`), MLX decodes as fast as ggml's Q8_0 kernels, which reach
+about 80 % of the memory bandwidth (`docs/other-asr-engines.md`). CrispASR's
+passes may be longer: the GGUF model's footprint grows more slowly with the
+pass length (`MEM_MODEL["crisp_mini8"]` in `voxtral_engine.py`), so the same
+machine sizes 600-s passes where MLX sizes about 400 s. MLX's own slopes were
+fitted before the bf16 cast and are now on the safe side.
 
 Both runtimes loop on the same audio. On a 346-s window of a German interview
 that loops on MLX at temperature 0, 0.2 and 0.5 (clean at 0.8), CrispASR
