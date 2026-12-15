@@ -642,7 +642,8 @@ quiet machine):
 
 On the same day the 300-s video call ran in 88 s with model load (3.4x,
 5.2 GB peak). The MLX engine took 108 s on the same file without its load
-(2.78x, 7.9 GB). The text is unchanged (1.28 / 0.81 %). The 2.56x above was
+(2.78x, 7.9 GB), still decoding in float32; fed its features in bf16 since
+2026-12-15, it matches CrispASR's time per token (`VOXTRAL.md`). The text is unchanged (1.28 / 0.81 %). The 2.56x above was
 measured on 2026-12-10 with an older build and a busier machine.
 On the CPU (8 threads) a step drops from 116 to 64 ms over 60 s of audio,
 output byte-identical too. CrispASR merged the fix as pull request 647
