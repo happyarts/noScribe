@@ -242,21 +242,35 @@ What the CrispASR runtime does not have:
   its own log-Mel.
 - **No live progress** while a pass decodes; the bar moves once per pass.
 
-Measured on an M4 with 16 GB, German, the whole engine (load, decode,
-alignment), each file a single pass on both runtimes:
+Measured on an M4 with 16 GB, German, each file a single pass on both
+runtimes:
 
-| Recording | CrispASR WER / CER | time | MLX WER / CER | time |
-|---|---|---|---|---|
-| interview, 120 s | 4.98 % / 3.83 % | 67 s | 5.45 % / 3.29 % | — ¹ |
-| podcast A, 360 s | 3.44 % / 1.93 % | 162 s | 3.53 % / 1.95 % | 331 s |
-| podcast B, 360 s | 3.90 % / 2.26 % | 137 s | 2.81 % / 1.66 % | 258 s |
-| video call, 300 s | 1.28 % / 0.81 % | 114 s | 2.68 % / 1.68 % | 234 s |
+| Recording | CrispASR WER / CER | MLX WER / CER |
+|---|---|---|
+| interview, 120 s | 4.98 % / 3.83 % | 5.45 % / 3.29 % |
+| podcast A, 360 s | 3.44 % / 1.93 % | 3.53 % / 1.95 % |
+| podcast B, 360 s | 3.90 % / 2.26 % | 2.81 % / 1.66 % |
+| video call, 300 s | 1.28 % / 0.81 % | 2.68 % / 1.68 % |
 
-¹ That run included the model download, so its time says nothing.
+The accuracy is the same within the spread between files. The speed differs
+less than a first run suggested (half the time; the machine was busy during
+its MLX half). Measured again on a quiet machine on the video call:
 
-CrispASR takes about half the time at the same accuracy, within the spread
-between files. Its passes may be longer: the GGUF model's footprint grows more
-slowly with the pass length (`CRISP_MINI8_FIXED`/`_SLOPE` in
+| 300-s video call, M4 | CrispASR | MLX |
+|---|---|---|
+| whole engine (load, decode, alignment) | 117 s | 136 s |
+| the pass alone | 78 s | 115 s |
+| encoder and prefill | 22 s | 27 s |
+| per generated token | 45 ms | 66–72 ms |
+| peak memory of the process | 5.1 GB | 6.2 GB |
+
+The gap is in the token steps. Both read about the same bytes per token (8-bit
+weights with a scale per 32 or 64, the output layer quantised too), so the
+difference is how close each gets to the memory bandwidth: ggml's Q8_0 kernels
+about 80 % (`docs/other-asr-engines.md`), MLX about half. The loop breaker is
+not the cause: MLX decodes the pass in the same time with and without it
+(114 s). CrispASR's passes may also be longer: the GGUF model's footprint grows
+more slowly with the pass length (`CRISP_MINI8_FIXED`/`_SLOPE` in
 `voxtral_engine.py`), so the same machine sizes 600-s passes where MLX sizes
 about 400 s.
 
