@@ -273,11 +273,10 @@ Until 15 December 2026 MLX took 136 s against CrispASR's 117 s, at 66–72 ms
 per token: the float32 log-Mel features carried float32 through the encoder
 into the whole language model and its KV cache. Fed in the encoder's bf16
 (`transcribe_array`), MLX decodes as fast as ggml's Q8_0 kernels, which reach
-about 80 % of the memory bandwidth (`docs/other-asr-engines.md`). CrispASR's
-passes may be longer: the GGUF model's footprint grows more slowly with the
-pass length (`MEM_MODEL["crisp_mini8"]` in `voxtral_engine.py`), so the same
-machine sizes 600-s passes where MLX sizes about 400 s. MLX's own slopes were
-fitted before the bf16 cast and are now on the safe side.
+about 80 % of the memory bandwidth (`docs/other-asr-engines.md`). The GGUF
+model's footprint still grows more slowly with the pass length (`MEM_MODEL` in
+`voxtral_engine.py`), but with the features in bf16 both runtimes reach the
+600-s cap from 16 GB up.
 
 Both runtimes loop on the same audio. On a 346-s window of a German interview
 that loops on MLX at temperature 0, 0.2 and 0.5 (clean at 0.8), CrispASR
