@@ -7,6 +7,8 @@ the places where the two runtimes differ: CrispASR reads seed 0 as "random",
 prompts "lang:auto" literally unless told otherwise, and has no repetition
 penalty, so the ladder must skip that rung instead of re-running greedy.
 """
+import os
+import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -149,3 +151,15 @@ def test_the_ladder_skips_the_penalty_rung_on_crispasr():
     assert out == loop
     temperatures = [c[1] for c in session.calls if c[0] == 'temperature']
     assert temperatures == [0.0] + [t for t, _ in RETRY_TEMPERATURES]
+
+
+def test_the_session_hands_over_the_raw_text(tmp_path, monkeypatch):
+    """CrispASR's fix_loops would collapse a loop into text that ends early but
+    reads clean, so _looks_degenerate would never start the ladder."""
+    model = tmp_path / 'voxtral.gguf'
+    model.write_bytes(b'')
+    session = SimpleNamespace(backend='voxtral', set_autochunk=lambda enabled: None)
+    monkeypatch.setitem(sys.modules, 'crispasr', SimpleNamespace(Session=lambda *a, **k: session))
+    monkeypatch.setenv('CRISPASR_NGRAM_LOOPFIX_OFF', '0')  # restored after the test
+    _CrispVoxtral(str(model))
+    assert os.environ['CRISPASR_NGRAM_LOOPFIX_OFF'] == '1'

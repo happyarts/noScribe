@@ -2615,6 +2615,13 @@ class _CrispVoxtral:
         # One context per pass, as the MLX path decodes it: the engine sizes
         # and cuts the passes itself.
         self.session.set_autochunk(False)
+        # The raw text, as MLX gives it. CrispASR collapses a repeated phrase
+        # to two or three repeats (core_ngram::fix_loops), and a pass that loops
+        # then reads as a clean one that ends early: _looks_degenerate sees no
+        # loop and the speech after it is lost without a retry. Measured on a
+        # 346-s window that loops on "Ja.": 785 words collapsed, where the raw
+        # text carries 102 "Ja." in a row and the ladder would recover the rest.
+        os.environ["CRISPASR_NGRAM_LOOPFIX_OFF"] = "1"
 
     def transcribe_array(self, audio, language, max_new_tokens=4096,
                          repetition_penalty=1.0, token_cb=None,
