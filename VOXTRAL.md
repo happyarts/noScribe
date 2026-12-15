@@ -222,7 +222,7 @@ the installed RAM, as on a Mac, where the GPU shares it; with a CUDA build the
 GPU's own memory is the limit, so pin `chunk_sec` there to what it holds.
 
 **It needs two fixes to CrispASR's Python session that no release carries
-yet.** Released, the session cuts Voxtral into 30-s pieces that each start
+yet** (CrispStrobe/CrispASR#678, open). Released, the session cuts Voxtral into 30-s pieces that each start
 with an empty context and caps a call at 512 tokens, and it prompts
 `lang:auto` literally when asked to detect the language. On a 300-s call
 recording that costs WER 1.28 % → 6.17 %. Build CrispASR from a tree with the
@@ -240,7 +240,10 @@ What the CrispASR runtime does not have:
   looping pass costs its full length first: on the 346-s window below, 430 s
   where a clean pass takes 90 s. The engine takes CrispASR's raw text
   (`CRISPASR_NGRAM_LOOPFIX_OFF`), because its loop collapse turns such a pass
-  into text that reads clean and ends early.
+  into text that reads clean and ends early. A CrispASR with its loop guard
+  (CrispStrobe/CrispASR#681, open) stops the pass at the loop instead: on that
+  window the whole engine then takes 141 s for 832 words, the ladder keeping
+  the first 328 s and decoding the last 18 s again.
 - **No repetition penalty.** CrispASR's Voxtral path ignores it, so the ladder
   skips that last rung.
 - **No percentile mel floor** (`_PercentileFloorFeatures`); CrispASR computes
