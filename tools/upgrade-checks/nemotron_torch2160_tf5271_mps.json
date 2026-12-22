@@ -1,0 +1,11 @@
+{
+ "label": "torch2160_tf5271",
+ "device": "mps",
+ "torch": "2.16.0",
+ "transformers": "5.27.1",
+ "sec": 5.3,
+ "n_turns": 145,
+ "n_speakers": 5,
+ "turns_digest": "d9e331984c0a553e",
+ "probs_digest": "b007cf2b225002c2"
+}

@@ -1,0 +1,11 @@
+{
+ "label": "torch2160_tf5271",
+ "device": "cpu",
+ "torch": "2.16.0",
+ "transformers": "5.27.1",
+ "sec": 6.3,
+ "n_turns": 145,
+ "n_speakers": 5,
+ "turns_digest": "d9e331984c0a553e",
+ "probs_digest": "c1646df058bc309c"
+}
