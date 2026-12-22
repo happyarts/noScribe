@@ -198,8 +198,11 @@ the evidence that the 600-s cap costs nothing.
 ## 7. Where the time goes, and the speed levers not taken
 
 As of 25 September 2026 · M1 Max, 32 GB · `voxtral-mini-8bit`, a default job
-(Auto, long path, Nemotron diarization, voice check) on a 61-min German
-two-speaker interview: **692 s, 5.3× real time**, no retry rung fired.
+(Auto, long path) on a 61-min German two-speaker interview: **692 s, 5.3× real
+time**, no retry rung fired. The run differed from today's noScribe in two
+ways: its Nemotron diarization was an earlier implementation of the one noScribe
+has since, and it checked each passage's speaker by voice, which noScribe no
+longer does.
 
 | Stage | s | share |
 |---|---:|---:|
