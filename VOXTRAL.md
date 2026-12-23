@@ -213,7 +213,7 @@ Set it in `plugin-settings/local-voxtral.yml`:
 runtime: crispasr
 ```
 
-and install the binding into the venv (`pip install crispasr==0.8.59`). Only
+and install the binding into the venv (`pip install 'crispasr>=0.8.61'`). Only
 Voxtral Mini has a published GGUF build (Q8_0, the counterpart of the MLX
 8-bit model, downloaded on first use, 5 GB); the menu offers nothing else on
 this runtime. Because ggml is not tied to Apple Silicon, the plugin offers the
@@ -221,46 +221,47 @@ runtime on any machine where the binding imports. Its passes are sized against
 the installed RAM, as on a Mac, where the GPU shares it; with a CUDA build the
 GPU's own memory is the limit, so pin `chunk_sec` there to what it holds.
 
-**It needs two fixes to CrispASR's Python session that no release carries
-yet** (CrispStrobe/CrispASR#678, open). Released, the session cuts Voxtral into 30-s pieces that each start
-with an empty context and caps a call at 512 tokens, and it prompts
-`lang:auto` literally when asked to detect the language. On a 300-s call
-recording that costs WER 1.28 % → 6.17 %. Build CrispASR from a tree with the
-fixes and point noScribe at the library:
-
-```bash
-export NOSCRIBE_CRISPASR_LIB=/path/to/CrispASR/build/src/libcrispasr.dylib
-```
+**0.8.61 is the minimum**, and the engine refuses anything older. Before it the
+Python session cut Voxtral into 30-s pieces that each started with an empty
+context, capped a call at 512 tokens and prompted `lang:auto` literally when
+asked to detect the language. None of that raises an error; on a 300-s call
+recording it cost WER 1.28 % → 6.17 %. To run a CrispASR of your own, point
+its binding at the library with `CRISPASR_LIB_PATH`.
 
 What the CrispASR runtime does not have:
 
-- **No in-place loop breaker.** CrispASR offers no hook into the decode, so a
-  loop is only found after the pass, which by then has run to its token budget.
-  The ladder still recovers (salvage, higher temperature, splitting), but a
-  looping pass costs its full length first: on the 346-s window below, 430 s
-  where a clean pass takes 90 s. The engine takes CrispASR's raw text
+- **No in-place loop breaker of ours.** CrispASR offers no hook into the
+  decode. Its own loop guard stops a greedy pass at a loop it cannot leave, and
+  the ladder takes over from there: on the 346-s window below the whole engine
+  takes 149 s for 828 words, keeping the first 328 s and decoding the last 18 s
+  again. The guard does not cover the sampled retries, so one that loops runs
+  to its token budget first (430 s without the guard on that window, where a
+  clean pass takes 90 s). The engine takes CrispASR's raw text
   (`CRISPASR_NGRAM_LOOPFIX_OFF`), because its loop collapse turns such a pass
-  into text that reads clean and ends early. A CrispASR with its loop guard
-  (CrispStrobe/CrispASR#681, open) stops the pass at the loop instead: on that
-  window the whole engine then takes 141 s for 832 words, the ladder keeping
-  the first 328 s and decoding the last 18 s again.
+  into text that reads clean and ends early.
 - **No repetition penalty.** CrispASR's Voxtral path ignores it, so the ladder
   skips that last rung.
-- **No percentile mel floor** (`_PercentileFloorFeatures`); CrispASR computes
-  its own log-Mel.
 - **No live progress** while a pass decodes; the bar moves once per pass.
 
-Measured on an M4 with 16 GB, German, each file a single pass on both
-runtimes:
+The log-Mel clamp floor is the same 99th percentile as on MLX
+(`MEL_FLOOR_PERCENTILE`), set through `CRISPASR_VOXTRAL_MEL_CLIP_PERCENTILE`,
+except that CrispASR takes it per 30-s window and MLX over the whole pass.
 
-| Recording | CrispASR WER / CER | MLX WER / CER |
-|---|---|---|
-| interview, 120 s | 4.98 % / 3.83 % | 5.45 % / 3.29 % |
-| podcast A, 360 s | 3.44 % / 1.93 % | 3.53 % / 1.95 % |
-| podcast B, 360 s | 3.90 % / 2.26 % | 2.81 % / 1.66 % |
-| video call, 300 s | 1.28 % / 0.81 % | 2.68 % / 1.68 % |
+Measured on an M4 with 16 GB, crispasr 0.8.61 from PyPI and mlx 0.33.0, German, each file a
+single pass (WER / CER):
 
-The accuracy is the same within the spread between files. The speed on the
+| Recording | CrispASR | CrispASR, maximum floor | MLX |
+|---|---|---|---|
+| interview, 120 s | 4.98 / 3.24 % | 4.98 / 3.83 % | 6.16 / 3.88 % |
+| podcast A, 360 s | 3.44 / 1.91 % | 3.44 / 1.93 % | 3.15 / 1.85 % |
+| podcast B, 360 s | 3.26 / 1.75 % | 3.90 / 2.26 % | 3.45 / 2.07 % |
+| video call, 300 s | 2.56 / 1.88 % | 1.28 / 0.81 % | 2.21 / 1.70 % |
+
+The accuracy is the same within the spread between files. The maximum floor
+is ahead on the video call, but that reference was corrected from a draft made
+with it (`docs/other-asr-engines.md`), which favours it. On 24 minutes of FLEURS
+the percentile scores 5.13 % against 5.22 %. It is there for recordings with a
+knock or a bang (`docs/voxtral-mel-clamp-floor.md`). The speed on the
 video call, the two runtimes alternating, twice each:
 
 | 300-s video call, M4 | CrispASR | MLX |

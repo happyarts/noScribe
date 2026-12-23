@@ -157,10 +157,27 @@ def test_the_session_hands_over_the_raw_text(tmp_path, monkeypatch):
     model = tmp_path / 'voxtral.gguf'
     model.write_bytes(b'')
     session = SimpleNamespace(backend='voxtral', set_autochunk=lambda enabled: None)
-    monkeypatch.setitem(sys.modules, 'crispasr', SimpleNamespace(Session=lambda *a, **k: session))
+    monkeypatch.setitem(sys.modules, 'crispasr', SimpleNamespace(
+        __version__='0.8.61', Session=lambda *a, **k: session))
     monkeypatch.setenv('CRISPASR_NGRAM_LOOPFIX_OFF', '0')  # restored after the test
+    monkeypatch.setenv('CRISPASR_VOXTRAL_MEL_CLIP_PERCENTILE', '')
     _CrispVoxtral(str(model))
     assert os.environ['CRISPASR_NGRAM_LOOPFIX_OFF'] == '1'
+    # The same clamp floor as on MLX.
+    assert (float(os.environ['CRISPASR_VOXTRAL_MEL_CLIP_PERCENTILE'])
+            == voxtral_engine.MEL_FLOOR_PERCENTILE)
+
+
+@pytest.mark.parametrize('version, old', [('0.8.59', True), ('0.8.61', False),
+                                          ('0.8.62rc1', False), ('0.10.0', False)])
+def test_a_crispasr_without_the_session_fixes_is_refused(monkeypatch, version, old):
+    """An older session raises nothing: it cuts the pass into 30-s pieces and
+    drops text, so the version is the only sign of it."""
+    monkeypatch.setitem(sys.modules, 'crispasr', SimpleNamespace(__version__=version, Session=None))
+    # A supported version gets as far as the missing model file.
+    with pytest.raises(RuntimeError if old else FileNotFoundError,
+                       match='too old' if old else 'not found'):
+        _CrispVoxtral('/models/gone.gguf')
 
 
 @pytest.mark.parametrize('path', ['/models/gone/voxtral-mini-3b-2507-q8_0.gguf',
@@ -169,14 +186,14 @@ def test_the_session_hands_over_the_raw_text(tmp_path, monkeypatch):
 def test_a_missing_local_gguf_is_reported_as_missing(monkeypatch, path):
     """Only "<owner>/<repo>/<file>" goes to the hub; a local path that is gone
     must not surface as a malformed hub repo id."""
-    monkeypatch.setitem(sys.modules, 'crispasr', SimpleNamespace(Session=None))
+    monkeypatch.setitem(sys.modules, 'crispasr', SimpleNamespace(__version__='0.8.61', Session=None))
     with pytest.raises(FileNotFoundError, match='not found'):
         _CrispVoxtral(path)
 
 
 def test_a_looping_pass_counts_as_cut_short():
-    """Nothing breaks a loop inside a CrispASR pass, so one that loops ends in
-    the loop; the ladder must not keep it as covering the whole window."""
+    """A CrispASR pass that loops ends in the loop, stopped or not; the ladder
+    must not keep it as covering the whole window."""
     info = {}
     crisp_vox(FakeSession(('na ' * 500).strip())).transcribe_array(np.zeros(10), 'de', info=info)
     assert info == {'loop_gave_up': True}

@@ -185,7 +185,7 @@ MIN_HEADROOM_GB = 6
 #          build, which is why it only allows much shorter passes on 32 GB.
 #   crisp_mini8: the Q8_0 GGUF decoded by CrispASR (_CrispVoxtral). Peak
 #          memory footprint of the whole process (/usr/bin/time -l, so Python
-#          and numpy included), M4, CrispASR v0.8.59 plus the session fixes,
+#          and numpy included), M4, CrispASR v0.8.59 plus the fixes of v0.8.61,
 #          one pass of an English meeting: 5.30 / 5.53 / 5.97 / 6.58 GB at
 #          60 / 300 / 600 / 900 s. Most of it is the 5 GB of weights; the KV
 #          cache grows slowly. The entry over-predicts every point by 12-22 %,
@@ -273,6 +273,10 @@ RUNTIME_MODULES = {"mlx": "mlx_voxtral", "crispasr": "crispasr"}
 CRISPASR_MODELS = {
     "voxtral-mini-8bit": "cstr/voxtral-mini-3b-2507-GGUF/voxtral-mini-3b-2507-q8_0.gguf",
 }
+# The first release whose Python session decodes a pass in one context, honours
+# its token budget, detects the language and stops a loop. An older one does not
+# fail, it transcribes badly: 6.17 % WER instead of 1.28 % on a 300-s call.
+CRISPASR_MIN_VERSION = (0, 8, 61)
 
 # The raw unquantised source releases: handing one of these to transcribe()
 # would download tens of GB (24B: 48 GB) and, because the basename carries no
@@ -2606,15 +2610,19 @@ class _CrispVoxtral:
     """Voxtral decoded by CrispASR (ggml) instead of MLX, from a GGUF model.
 
     Same `transcribe_array` as `_Voxtral`, so everything around the decode
-    stays as it is. VOXTRAL.md lists what this runtime lacks and which
-    CrispASR it needs; `NOSCRIBE_CRISPASR_LIB` points the binding at a
-    libcrispasr of one's own.
+    stays as it is. VOXTRAL.md lists what this runtime lacks. The binding's
+    own `CRISPASR_LIB_PATH` points it at a libcrispasr of one's own.
     """
 
     supports_repetition_penalty = False
 
     def __init__(self, ref):
         import crispasr
+        version = crispasr.__version__
+        if tuple(int(n) for n in re.findall(r"\d+", version)[:3]) < CRISPASR_MIN_VERSION:
+            needed = ".".join(map(str, CRISPASR_MIN_VERSION))
+            raise RuntimeError(f"CrispASR {version} is too old for Voxtral; "
+                               f"install crispasr>={needed}.")
         path = str(ref)
         if not os.path.isfile(path):
             hub = _hub_file(path)
@@ -2625,8 +2633,7 @@ class _CrispVoxtral:
             cached = try_to_load_from_cache(*hub)
             path = cached if isinstance(cached, str) else hf_hub_download(*hub)
         self.session = crispasr.Session(
-            path, n_threads=max(1, min(8, os.cpu_count() or 4)),
-            lib_path=os.environ.get("NOSCRIBE_CRISPASR_LIB") or None)
+            path, n_threads=max(1, min(8, os.cpu_count() or 4)))
         if self.session.backend != "voxtral":
             raise ValueError(f"{path} is a {self.session.backend!r} model, not Voxtral.")
         # One context per pass, as the MLX path decodes it: the engine sizes
@@ -2638,9 +2645,11 @@ class _CrispVoxtral:
         # loop and the speech after it is lost without a retry. Measured on a
         # 346-s window that loops on "Ja.": 785 words collapsed, where the raw
         # text carries 102 "Ja." in a row and the ladder would recover the rest.
-        # CrispASR reads the switch from the environment, so it holds for the
-        # whole process; the worker runs in its own.
         os.environ["CRISPASR_NGRAM_LOOPFIX_OFF"] = "1"
+        # The clamp floor of the log-Mel as on MLX, see MEL_FLOOR_PERCENTILE.
+        # Both switches are read from the environment, so they hold for the
+        # whole process; the worker runs in its own.
+        os.environ["CRISPASR_VOXTRAL_MEL_CLIP_PERCENTILE"] = str(MEL_FLOOR_PERCENTILE)
 
     def transcribe_array(self, audio, language, max_new_tokens=4096,
                          repetition_penalty=1.0, token_cb=None,
@@ -2662,9 +2671,10 @@ class _CrispVoxtral:
             language=language or "auto")
         text = " ".join(seg.text for seg in segments).strip()
         if info is not None:
-            # Nothing breaks a loop inside a CrispASR pass, so a pass that
-            # loops ends in it and misses the speech after it, as a pass the
-            # MLX breaker gave up on does: the ladder must not keep it as
+            # CrispASR's loop guard stops a greedy pass at a loop it cannot
+            # leave, and nothing breaks one in a sampled retry. Either way the
+            # speech after the loop is missing, as in a pass the MLX breaker
+            # gave up on: the ladder must not keep it as
             # covering the whole window.
             info["loop_gave_up"] = _looks_degenerate(text)
         if token_cb is not None:
